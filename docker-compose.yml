@@ -1,0 +1,42 @@
+# Aşama 1a: Dev ortamı. Tek komut: docker compose up --build
+# Değerler .env dosyasından gelir (.env.example'dan kopyala).
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"   # host:konteyner
+    volumes:
+      - pgdata:/var/lib/postgresql/data       # veri konteyner silinse de kalır
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  reservations-api:
+    build: ./services/reservations-api       # Dockerfile'ın olduğu klasör
+    environment:
+      # Host adı "postgres" = servis adı; compose ağında DNS ile çözülür
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+    ports:
+      - "${RESERVATIONS_API_HOST_PORT:-5001}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy            # sadece "başladı" değil, "hazır" olunca başla
+    healthcheck:
+      # alpine'da curl yok, busybox wget var
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s                       # migration süresi için tolerans
+    restart: unless-stopped
+
+volumes:
+  pgdata:
