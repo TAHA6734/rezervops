@@ -21,6 +21,9 @@ npm-debug.log*
 # Docker
 docker-compose.override.yml
 
+# Claude Code yerel ayarları
+.claude/settings.local.json
+
 # IDE / OS
 .idea/
 .vscode/
