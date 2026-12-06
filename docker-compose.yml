@@ -22,6 +22,8 @@ services:
   reservations-api:
     build: ./services/reservations-api       # Dockerfile'ın olduğu klasör
     environment:
+      # DTAP'in "D"si: bu compose Dev ortamı. Belirtilmezse .NET varsayılanı Production olur.
+      ASPNETCORE_ENVIRONMENT: Development
       # Host adı "postgres" = servis adı; compose ağında DNS ile çözülür
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
     ports:
