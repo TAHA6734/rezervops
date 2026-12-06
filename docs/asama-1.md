@@ -101,6 +101,16 @@ Swagger: http://localhost:5001/swagger
 5. Satırı geri koy, tekrar `down -v` + `up --build` → temiz açılış.
 Öğrendiğin: `depends_on` tek başına "hazır" demek değildir; healthcheck şart.
 
+**Gerçek sonuç (Taha çalıştırdı):**
+- `condition: service_started` ile ilk denemede API **çökmedi**: Postgres ~2 sn'de hazır oldu, API
+  yarışı şansla kazandı. Bu bir **race condition**; yavaş bir CI makinesinde çökerdi. "Bende çalışıyor"
+  güvence değildir.
+- **Garantili deney:** `docker compose stop postgres` + `docker compose up --no-deps reservations-api`
+  → DNS hatası (`Resource temporarily unavailable`, `Program.cs:20` `Migrate`) → `exited with code 139`
+  (restarting) döngüsü → Postgres başlatılınca API **kendini toparladı**.
+- **Ders:** `restart` belirtiyi örter (sonunda ayağa kalkar, sorun gizli kalır); **healthcheck sorunu
+  çözer** (API, bağımlılık hazır olmadan hiç başlamaz).
+
 **Yedek deney:** API bağlantı dizesindeki şifreyi yanlış yap → Postgres healthy, API kimlik doğrulama
 hatasıyla düşer. Ya da `psql` ile exclusion constraint'i düşür, çakışan iki rezervasyon at → 409 yerine
 201 gelir; kısıtın neden DB'de durması gerektiğini görürsün.
