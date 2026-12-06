@@ -27,7 +27,10 @@ public static partial class ApiEndpoints
             // Birebir eşleşme: ToLower/ILIKE yok (Türkçe İ/ı sorunu)
             if (!string.IsNullOrEmpty(city)) q = q.Where(h => h.City == city);
             if (checkIn is { } ci && checkOut is { } co)
-                q = q.Where(h => db.Rooms.Where(r => r.HotelId == h.Id).Any(r => IsFree(db, r.Id, ci, co)));
+                // Koşul satır içi olmalı: EF, C# metodu çağrısını (eski IsFree) SQL'e çeviremez → 500
+                // Yarı açık aralık [giriş, çıkış): çıkış günü başka misafirin giriş günü olabilir
+                q = q.Where(h => db.Rooms.Any(r => r.HotelId == h.Id &&
+                    !db.Reservations.Any(x => x.RoomId == r.Id && x.Status == "Active" && x.CheckIn < co && ci < x.CheckOut)));
             return Results.Ok(await q.OrderBy(h => h.Name)
                 .Select(h => new HotelDto(h.Id, h.Name, h.City, h.Description)).ToListAsync());
         }).WithSummary("Otelleri listele; şehir birebir eşleşir, tarih verilirse boş odası olanlar döner");
@@ -36,7 +39,8 @@ public static partial class ApiEndpoints
         {
             if (DateError(checkIn, checkOut) is { } err) return err;
             var q = db.Rooms.Where(r => r.HotelId == id);
-            if (checkIn is { } ci && checkOut is { } co) q = q.Where(r => IsFree(db, r.Id, ci, co));
+            if (checkIn is { } ci && checkOut is { } co)
+                q = q.Where(r => !db.Reservations.Any(x => x.RoomId == r.Id && x.Status == "Active" && x.CheckIn < co && ci < x.CheckOut));
             return Results.Ok(await q.OrderBy(r => r.Id).Select(ToRoomDto).ToListAsync());
         }).WithSummary("Otelin odaları; tarih verilirse sadece boş olanlar");
 
@@ -90,10 +94,6 @@ public static partial class ApiEndpoints
 
     private static readonly System.Linq.Expressions.Expression<Func<Room, RoomDto>> ToRoomDto =
         r => new RoomDto(r.Id, r.HotelId, r.Hotel!.Name, r.Name, r.Capacity, r.PricePerNight);
-
-    // Yarı açık aralık [giriş, çıkış): çıkış günü başka misafirin giriş günü olabilir
-    private static bool IsFree(AppDbContext db, int roomId, DateOnly ci, DateOnly co) =>
-        !db.Reservations.Any(x => x.RoomId == roomId && x.Status == "Active" && x.CheckIn < co && ci < x.CheckOut);
 
     private static IResult? DateError(DateOnly? ci, DateOnly? co) =>
         (ci is null) != (co is null) ? Problem(400, "checkIn ve checkOut birlikte verilmelidir.")
