@@ -19,9 +19,11 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
     scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
 
-// Swagger her ortamda açık: /swagger
-app.UseSwagger();
-app.UseSwaggerUI();
+// Swagger sadece Development'ta: /swagger
+if (app.Environment.IsDevelopment()){
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.MapApi();
 app.Run();
