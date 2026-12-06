@@ -5,9 +5,9 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?.env dosyasında POSTGRES_USER tanımlı değil}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlı değil}
+      POSTGRES_DB: ${POSTGRES_DB:?.env dosyasında POSTGRES_DB tanımlı değil}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"   # host:konteyner; sadece bu makineden erişilir
     volumes:
