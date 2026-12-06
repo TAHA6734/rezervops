@@ -31,7 +31,9 @@ Kapsam: **1a (reservations-api + Postgres + compose)** bitti. 1b (mail-service-a
 - API için bağlantı dizesi ortam değişkeniyle verilir (`ConnectionStrings__Default`); host adı
   `postgres` = servis adı, compose ağında DNS ile çözülür.
 - `ASPNETCORE_ENVIRONMENT: Development`: bu compose DTAP'in **D**'si. Belirtilmezse varsayılan
-  Production olur (Swagger/geliştirici ayarları değişir).
+  Production olur (Swagger kapanır: kodda sadece Development'ta açılır).
+- Portlar `127.0.0.1`'e bağlı: Postgres ve API sadece bu makineden erişilir. Compose'ta `POSTGRES_*` değişkenleri `:?` ile
+  zorunlu: `.env` yoksa net bir hata verir, boş değerle sessizce ilerlemez.
 - API healthcheck'i alpine'da `curl` olmadığı için busybox `wget` ile `/health`'e bakar.
 
 ## Ne gördük (çalışan stack'e karşı gerçek sonuçlar)
@@ -117,5 +119,14 @@ hatasıyla düşer. Ya da `psql` ile exclusion constraint'i düşür, çakışan
 
 ## Henüz yok / sonraki adım
 - Otomatik test yok (CI aşamasında eklenecek).
+- **Kimlik doğrulama yok (bilinçli kısayol, `shortcut:` yorumu `ApiEndpoints.cs`'te):** e-postayı bilen herkes o kişinin
+  rezervasyonlarını listeler; ID'ler ardışık olduğundan herkes herkesin rezervasyonunu iptal edebilir.
+  Kalıcı çözüm: rezervasyonda tahmin edilemeyen Guid iptal token'ı + kimlik doğrulama.
+- **Imaj sürümleri yama düzeyinde sabit değil** (`sdk:10.0`, `aspnet:10.0-alpine`, `postgres:17-alpine`):
+  Aşama 3'te tekrarlanabilir build için yama sürümü veya `@sha256` özetine sabitlenecek.
+- **`/health` sadece liveness:** veritabanına bakmıyor. Aşama 4'te (Kubernetes) DB'ye bakan ayrı bir readiness
+  kontrolü eklenecek.
+- Sonraya bırakılanlar (denetçi önerileri): `"Active"/"Cancelled"` sabitleri, `GuestName`/`Email` uzunluk ve tarih
+  aralığı sınırları, `dotnet ef` için ortam değişkeni notu, `Down` migration'ında `btree_gist`.
 - 1b: mail-service-api + Mailpit, rezervasyon sonrası HTTP çağrısı. 1c: React frontend.
 - Commit'ler `features/uygulama-v01` dalında; push/PR Taha onayı bekliyor.

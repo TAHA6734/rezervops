@@ -88,6 +88,7 @@ public static partial class ApiEndpoints
             return Results.Ok(ReservationDto.From(res));
         }).WithSummary("Rezervasyonu iptal et (tekrar çağrılırsa da 200)");
 
+        // shortcut: kimlik doğrulama yok; e-postayı bilen listeyi görür, ID'yi bilen iptal eder (ID'ler ardışık). Aşama 7'den önce Guid iptal token'ı + kimlik doğrulama gerekir
         app.MapGet("/api/reservations", async (AppDbContext db, string? email) =>
         {
             if (string.IsNullOrWhiteSpace(email)) return Problem(400, "email parametresi zorunludur.");
