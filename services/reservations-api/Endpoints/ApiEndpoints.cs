@@ -75,6 +75,11 @@ public static partial class ApiEndpoints
             return Results.Created($"/api/reservations/{res.Id}", ReservationDto.From(res));
         }).WithSummary("Rezervasyon oluştur; çakışma varsa 409");
 
+        app.MapGet("/api/reservations/{id:int}", async (AppDbContext db, int id) =>
+            await db.Reservations.FindAsync(id) is { } res
+                ? Results.Ok(ReservationDto.From(res)) : Problem(404, "Rezervasyon bulunamadı."))
+            .WithSummary("Rezervasyon detayı (POST /api/reservations Location başlığının hedefi)");
+
         app.MapPost("/api/reservations/{id:int}/cancel", async (AppDbContext db, int id) =>
         {
             var res = await db.Reservations.FindAsync(id);
