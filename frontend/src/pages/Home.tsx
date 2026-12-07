@@ -42,6 +42,7 @@ export default function Home() {
   useEffect(() => {
     if (!qIn || !qOut) return
     let ignore = false
+    setError('') // yeniden denerken eski uyarı "aranıyor" ile birlikte görünmesin
     getHotels({ city: qCity, checkIn: qIn, checkOut: qOut })
       .then((h) => {
         if (ignore) return
