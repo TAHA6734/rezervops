@@ -4,13 +4,19 @@ import { createBrowserRouter, RouterProvider } from 'react-router'
 import './index.css'
 import Layout from './components/Layout'
 import { ErrorPage, NotFound } from './components/ErrorPage'
+import Home from './pages/Home'
+import HotelDetail from './pages/HotelDetail'
 
 const router = createBrowserRouter([
   {
     path: '/',
     element: <Layout />,
     errorElement: <ErrorPage />,
-    children: [{ path: '*', element: <NotFound /> }],
+    children: [
+      { index: true, element: <Home /> },
+      { path: 'oteller/:id', element: <HotelDetail /> },
+      { path: '*', element: <NotFound /> },
+    ],
   },
 ])
 
