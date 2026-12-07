@@ -174,3 +174,6 @@ uygulama hiç açılmazdı; açılsa bile 409 testi kısıt olmadığı için k�
 - Frontend coverage (`@vitest/coverage-v8`): gerekirse 3b.
 - MailSender'ın gerçek SMTP (Mailpit) integration testi.
 - E2E (Playwright) ve yük testi (k6): Aşama 5.
+- `CreatedAt` POST ve GET'te farklı hassasiyette dönüyor: POST yanıtı .NET'teki değeri (100 ns) döndürüyor, GET
+  Postgres'ten okunan değeri (µs). Fark < 1 µs, istemciyi bozmuyor; test bu farkı tolere ediyor. Düzeltmek için kayıttan
+  önce değer µs'ye yuvarlanabilir (`CreatedAt` atanırken).
