@@ -208,9 +208,13 @@ bozuk olabilir; bunu `main`'deki çalışma yakalar).
 repo ayarına göre yazma da içerebilir. Burada sadece okuma: bir adım ele geçirilse bile repoya push edemez, release silemez,
 PR'a yorum atamaz. "En az yetki" ilkesi. Artifact yükleme ve job summary ek yetki istemez.
 
-**`concurrency`**: aynı `group` adına sahip çalışmalardan aynı anda biri çalışır. Grup = PR numarası (PR'da) ya da dal
-(push'ta). `cancel-in-progress` sadece PR'da `true`: PR'a art arda 3 push atınca ilk ikisi iptal edilir, dakika boşa gitmez.
-`main` push'larında `false`: her merge'ün sonucunu ayrı görmek istiyoruz.
+**`concurrency`**: aynı `group` adına sahip çalışmalardan aynı anda biri çalışır, en fazla biri de kuyrukta bekler.
+Kuyruğa yenisi gelince **bekleyen eski çalışma iptal edilir** (`cancel-in-progress: false` bunu engellemez, sadece o an
+çalışanı korur).
+- PR'da grup = PR numarası, `cancel-in-progress: true`: PR'a art arda 3 push atınca ilk ikisi iptal edilir, dakika boşa gitmez.
+- `main` push'ında grup = `github.run_id`, yani her çalışmanın kendi grubu. İlk tasarımda grup dal adıydı (`refs/heads/main`):
+  üç merge art arda gelince ortadakinin çalışması kuyrukta iptal olur, sonucu hiç görünmezdi (denetçi yakaladı).
+  Şimdi hiçbir merge'ün çalışması iptal edilmez.
 
 **`env: MIN_LINE_COVERAGE: 78`**: eşik tek yerde. Tüm job'lar bu değişkeni görür.
 

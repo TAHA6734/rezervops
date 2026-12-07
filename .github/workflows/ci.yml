@@ -14,10 +14,11 @@ on:
 permissions:
   contents: read
 
-# Aynı PR'a yeni push gelince o PR'ın eski çalışması iptal edilir. main push'ları iptal edilmez:
-# her merge'ün sonucu ayrı ayrı görünsün.
+# Aynı PR'a yeni push gelince o PR'ın eski çalışması iptal edilir. main push'larında grup çalışmaya
+# özgü (run_id): ortak grup olsaydı kuyrukta bekleyen eski çalışma yenisi gelince iptal edilirdi.
+# Böylece her merge'ün sonucu ayrı ayrı görünür.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
