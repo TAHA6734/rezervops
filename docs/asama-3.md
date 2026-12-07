@@ -292,6 +292,18 @@ CI'ı kırmaz; integration projesinin düşmesi ya da testsiz büyük kod eklenm
 bile yeşil demekti. Bu yüzden eşiği 5 satırlık bash adımı kontrol ediyor ve yerelde iki yönde denendi: eşik 78 → exit 0,
 eşik 99 → exit 1. Ders: "kırmızı olması gereken kontrol" kırmızıyı gerçekten verebiliyor mu, mutlaka denenir.
 
+Denetçi bir boşluk daha buldu, yerelde doğrulandı: `-assemblyfilters` hiçbir projeyi yakalamazsa (ör. proje yeniden
+adlandırıldı) ReportGenerator `line-rate="1" lines-valid="0"` yazıyor. "0 satırın %100'ü" demek; ilk sürüm bunu %100
+okuyup **yeşil** geçerdi. Adım artık iki durumu ayrıca kırmızı yapıyor, `::error::` ile nedenini yazarak:
+| Durum | Sonuç |
+|---|---|
+| Normal rapor, eşik 78 | %80,8 → exit 0 |
+| Normal rapor, eşik 99 | exit 1, "eşik altında" |
+| Filtre boş (`+YokBoyleProje`, gerçek ReportGenerator çıktısı) | exit 1, "lines-valid=0" |
+| `Cobertura.xml` yok | exit 1, "yok ya da okunamadı" |
+
+Dört durum, adımın ci.yml'deki metni olduğu gibi çıkarılıp GitHub'ın kabuk ayarıyla (`bash -eo pipefail`) çalıştırılarak denendi.
+
 ### Job adları sabit (önemli)
 Ruleset'teki "required status check", check'i **adıyla** (`backend`, `frontend`, `docker`) bekler. Bir job'un `name:`'i
 değişirse:

@@ -79,7 +79,18 @@ jobs:
       # veriyor), bu yüzden birleşik raporun line-rate değeri burada karşılaştırılır.
       - name: Coverage eşiği
         run: |
-          rate=$(grep -o 'line-rate="[0-9.]*"' coverage/Cobertura.xml | head -1 | grep -o '[0-9.]*')
+          root=$(grep -o '<coverage [^>]*>' coverage/Cobertura.xml | head -1 || true)
+          rate=$(echo "$root" | grep -o 'line-rate="[0-9.]*"' | grep -o '[0-9.]*' || true)
+          valid=$(echo "$root" | grep -o 'lines-valid="[0-9]*"' | grep -o '[0-9]*' || true)
+          if [ -z "$rate" ] || [ -z "$valid" ]; then
+            echo "::error::coverage/Cobertura.xml yok ya da line-rate okunamadı"
+            exit 1
+          fi
+          # Filtre hiçbir projeyi yakalamazsa rapor 0 satırla line-rate=1 yazabilir: yanlış yeşil olmasın
+          if [ "$valid" -eq 0 ]; then
+            echo "::error::Raporda ölçülen satır yok (lines-valid=0); assemblyfilters projeleri yakalıyor mu?"
+            exit 1
+          fi
           pct=$(awk -v r="$rate" 'BEGIN { printf "%.1f", r * 100 }')
           echo "Birleşik satır coverage: %$pct, eşik: %$MIN_LINE_COVERAGE" | tee -a "$GITHUB_STEP_SUMMARY"
           if ! awk -v r="$rate" -v m="$MIN_LINE_COVERAGE" 'BEGIN { exit !(r * 100 >= m) }'; then
