@@ -50,7 +50,7 @@ zorunlu yapılırsa sonucu hiç gelmez ve **tüm PR'lar kilitlenir**. Aşama 3't
 eklenecek. O zaman bozuk test PR'ı kilitleyecek (videodaki "build kırmızıysa merge yok").
 
 ## Bilerek bozma deneyi: main'e doğrudan push
-Beklenen: push reddedilir, ruleset adı hata mesajında görünür.
+Beklenen: push reddedilir, hata mesajında ihlal edilen kural görünür.
 
 Önce `git status` temiz olmalı: son satırdaki `reset --hard` commit edilmemiş değişiklikleri de siler.
 
@@ -65,8 +65,17 @@ git reset --hard origin/main                                 # yerel deneme comm
 
 **Gerçek sonuç (Taha çalıştırdı):**
 ```text
-<!-- TODO: git push çıktısını buraya yapıştır -->
+remote: error: GH013: Repository rule violations found for refs/heads/main.
+remote: - Changes must be made through a pull request.
+ ! [remote rejected] main -> main (push declined due to repository rule violations)
 ```
+Ne gördük:
+- Push **reddedildi**. Hata kodu `GH013`, ihlal edilen kural "Changes must be made through a pull request".
+- Beklentinin bir kısmı tutmadı: mesajda ruleset'in adı (`main-koruma`) **görünmüyor**, sadece ihlal edilen kural yazıyor.
+- Commit sunucuya gönderildi (`Writing objects`) ama GitHub kabul etmedi. Kural **sunucu tarafında** uygulanıyor:
+  yerelde hiçbir ayar (hook, `--no-verify`) onu atlatamaz. Aşama 1'deki kural ("main'e commit yok") söze dayanıyordu,
+  bu ise zorlanıyor.
+- Sonra `git reset --hard origin/main` ile yerel deneme commit'i silindi. Push edilmediği için geçmiş düzeltmek serbestti.
 
 ## Denetçi düzeltmeleri
 `denetci` kritik bulgu bulmadı; ruleset tablosunu API ile karşılaştırıp doğruladı. Düzeltilenler:
