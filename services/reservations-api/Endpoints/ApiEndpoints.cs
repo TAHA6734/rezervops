@@ -34,7 +34,8 @@ public static partial class ApiEndpoints
                     !db.Reservations.Any(x => x.RoomId == r.Id && x.Status == "Active" && x.CheckIn < co && ci < x.CheckOut)));
             return Results.Ok(await q.OrderBy(h => h.Name)
                 .Select(h => new HotelDto(h.Id, h.Name, h.City, h.Description)).ToListAsync());
-        }).WithSummary("Otelleri listele; şehir birebir eşleşir, tarih verilirse boş odası olanlar döner");
+        }).WithSummary("Otelleri listele; şehir birebir eşleşir, tarih verilirse boş odası olanlar döner")
+        .Produces<List<HotelDto>>().ProducesProblem(400);
 
         app.MapGet("/api/hotels/{id:int}/rooms", async (AppDbContext db, int id, DateOnly? checkIn, DateOnly? checkOut) =>
         {
@@ -43,12 +44,14 @@ public static partial class ApiEndpoints
             if (checkIn is { } ci && checkOut is { } co)
                 q = q.Where(r => !db.Reservations.Any(x => x.RoomId == r.Id && x.Status == "Active" && x.CheckIn < co && ci < x.CheckOut));
             return Results.Ok(await q.OrderBy(r => r.Id).Select(ToRoomDto).ToListAsync());
-        }).WithSummary("Otelin odaları; tarih verilirse sadece boş olanlar");
+        }).WithSummary("Otelin odaları; tarih verilirse sadece boş olanlar")
+        .Produces<List<RoomDto>>().ProducesProblem(400);
 
         app.MapGet("/api/rooms/{id:int}", async (AppDbContext db, int id) =>
             await db.Rooms.Where(r => r.Id == id).Select(ToRoomDto).FirstOrDefaultAsync() is { } room
                 ? Results.Ok(room) : Problem(404, "Oda bulunamadı."))
-            .WithSummary("Oda detayı (otel bilgisiyle)");
+            .WithSummary("Oda detayı (otel bilgisiyle)")
+            .Produces<RoomDto>().ProducesProblem(404);
 
         app.MapPost("/api/reservations", async (AppDbContext db, MailServiceClient mail, CreateReservationRequest req) =>
         {
@@ -80,12 +83,14 @@ public static partial class ApiEndpoints
                 res.Id, res.GuestName, res.Email, room.Hotel!.Name, room.Name,
                 res.CheckIn, res.CheckOut, nights, nights * room.PricePerNight));
             return Results.Created($"/api/reservations/{res.Id}", ReservationDto.From(res));
-        }).WithSummary("Rezervasyon oluştur; çakışma varsa 409");
+        }).WithSummary("Rezervasyon oluştur; çakışma varsa 409")
+        .Produces<ReservationDto>(201).ProducesProblem(400).ProducesProblem(404).ProducesProblem(409);
 
         app.MapGet("/api/reservations/{id:int}", async (AppDbContext db, int id) =>
             await db.Reservations.FindAsync(id) is { } res
                 ? Results.Ok(ReservationDto.From(res)) : Problem(404, "Rezervasyon bulunamadı."))
-            .WithSummary("Rezervasyon detayı (POST /api/reservations Location başlığının hedefi)");
+            .WithSummary("Rezervasyon detayı (POST /api/reservations Location başlığının hedefi)")
+            .Produces<ReservationDto>().ProducesProblem(404);
 
         app.MapPost("/api/reservations/{id:int}/cancel", async (AppDbContext db, int id) =>
         {
@@ -93,7 +98,8 @@ public static partial class ApiEndpoints
             if (res is null) return Problem(404, "Rezervasyon bulunamadı.");
             if (res.Status != "Cancelled") { res.Status = "Cancelled"; await db.SaveChangesAsync(); }
             return Results.Ok(ReservationDto.From(res));
-        }).WithSummary("Rezervasyonu iptal et (tekrar çağrılırsa da 200)");
+        }).WithSummary("Rezervasyonu iptal et (tekrar çağrılırsa da 200)")
+        .Produces<ReservationDto>().ProducesProblem(404);
 
         // shortcut: kimlik doğrulama yok; e-postayı bilen listeyi görür, ID'yi bilen iptal eder (ID'ler ardışık). Aşama 7'den önce Guid iptal token'ı + kimlik doğrulama gerekir
         app.MapGet("/api/reservations", async (AppDbContext db, string? email) =>
@@ -102,7 +108,8 @@ public static partial class ApiEndpoints
             var e = email.Trim().ToLowerInvariant();
             return Results.Ok(await db.Reservations.Where(r => r.Email == e).OrderByDescending(r => r.CreatedAt)
                 .Select(r => ReservationDto.From(r)).ToListAsync());
-        }).WithSummary("E-postaya ait rezervasyonlar");
+        }).WithSummary("E-postaya ait rezervasyonlar")
+        .Produces<List<ReservationDto>>().ProducesProblem(400);
     }
 
     private static readonly System.Linq.Expressions.Expression<Func<Room, RoomDto>> ToRoomDto =

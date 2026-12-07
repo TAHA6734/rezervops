@@ -42,6 +42,6 @@ app.MapPost("/api/mail/reservation-confirmation", async (
         log.LogError(ex, "Rezervasyon #{Id} maili gönderilemedi", req.ReservationId);
         return Results.Problem(title: "Mail gönderilemedi", statusCode: StatusCodes.Status502BadGateway);
     }
-});
+}).Produces(200).ProducesValidationProblem().ProducesProblem(502);
 
 app.Run();
