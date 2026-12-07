@@ -117,6 +117,86 @@ Swagger: http://localhost:5001/swagger
 hatasıyla düşer. Ya da `psql` ile exclusion constraint'i düşür, çakışan iki rezervasyon at → 409 yerine
 201 gelir; kısıtın neden DB'de durması gerektiğini görürsün.
 
+## Aşama 1b: mail-service-api + Mailpit
+
+### Ne yaptık
+- `services/mail-service-api`: .NET 10 minimal API. `POST /api/mail/reservation-confirmation` (MailKit 5.0.0,
+  Türkçe HTML + düz metin), `/health`, Swagger sadece Development. SMTP ayarı `Smtp__Host/Port/From`
+  ortam değişkenlerinden; biri eksikse açılışta hata verir.
+- `reservations-api`: rezervasyon DB'ye **başarıyla** yazılınca `MailServiceClient` (typed client,
+  `IHttpClientFactory`) mail servisini çağırır. Adres `MailService__BaseUrl`, timeout 3 sn. Mail hatası
+  rezervasyonu bozmaz: yine 201, `warning` log'u rezervasyon id'siyle.
+- Mail içeriğini (otel, oda, gece, toplam) reservations-api hesaplar; mail servisi DB'ye dokunmaz.
+
+### DevOps dosyaları
+- **`mail-service-api/Dockerfile`:** reservations-api kalıbının aynısı (multi-stage, alpine, `USER app`, 8080).
+  Tek fark: `icu-libs icu-data-full` + `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false`. Alpine aspnet imajı
+  ICU'suz gelir; olmazsa `tr-TR` biçimi çalışmaz (tarih İngilizce, para `¤`). `apk add` root iken, yani
+  `USER app`'ten önce yapılmalı.
+- **compose `mailpit`:** `axllent/mailpit:v1.34.1` (sabit). Web arayüzü `127.0.0.1:8025`; SMTP (1025)
+  **host'a açılmaz**, sadece compose ağında `mailpit:1025`. Healthcheck `/mailpit readyz`.
+- **compose `mail-service-api`:** `127.0.0.1:5002`, `Smtp__Host=mailpit`, `depends_on: mailpit: service_healthy`
+  (Mailpit'siz işe yaramaz, sert bağ doğru).
+- **`reservations-api` mail servisine `depends_on` ile BAĞLANMADI (bilerek):** mail yumuşak bağımlılık.
+  `service_healthy` yazsaydık mail/Mailpit bozukken rezervasyon API'si hiç başlamazdı; isteğe bağlı bir özellik
+  çekirdek işi kilitlerdi. Bağımlılığı **çalışma anında** timeout + try/catch yönetir, başlangıç sırası değil.
+
+### Akış
+Swagger → `reservations-api:8080` → Postgres'e yaz → `http://mail-service-api:8080` (Docker DNS, servis adı;
+8080 konteyner iç portu, host'taki 5002 burada geçerli değil) → MailKit → `mailpit:1025` → `localhost:8025`.
+
+### Gerçek sonuçlar (Taha çalıştırdı)
+- `docker compose up --build -d` sonrası Swagger'dan rezervasyon → Mailpit'te mail göründü:
+  rezervasyon #1, Boğaz Palas, 12-15 Ocak 2027, 3 gece, ₺10.500,00. Tarih ve para tr-TR biçiminde
+  (ICU düzeltmesi çalışıyor).
+- Mailpit HTML Check: %94,79 (`max-width` bazı mail istemcilerinde desteklenmiyor). v0.1 için sorun değil.
+
+### Bilerek bozma deneyleri (gerçek sonuçlar)
+1. **`docker compose stop mail-service-api`:** rezervasyon #2 yine **201**; log'da "onay maili gönderilemedi"
+   warning'i. Servis geri gelince yeni rezervasyonun maili geldi, **#2'nin maili hiç gelmedi** (kayıp). Durdurulmuş
+   servis Docker DNS'ten düştüğü için hata anında geldi.
+   **Ders:** senkron çağrıda mail kaybolur; kalıcı çözüm outbox/kuyruk.
+2. **`docker compose pause mail-service-api`:** rezervasyon #6 yaklaşık **3 sn gecikmeyle 201** (timeout),
+   warning loglandı. `unpause` sonrası da mail gelmedi.
+   **Ders:** timeout "işlem yapılmadı" garantisi değildir (istek karşıya ulaşmış olabilir). İleride retry
+   eklenirse mail servisi **idempotent** olmalı, yoksa çift mail gider.
+
+### Komutlar
+```powershell
+docker compose up --build -d
+docker compose ps
+docker compose logs reservations-api --tail 20
+docker compose stop mail-service-api      # deney 1
+docker compose start mail-service-api
+docker compose pause mail-service-api     # deney 2
+docker compose unpause mail-service-api
+```
+
+### Hata türleri: iki ayrı davranış (denetçi bulgusundan)
+| Hata türü | Örnek | Davranış | Neden |
+|---|---|---|---|
+| **Yapılandırma hatası** | `MailService__BaseUrl` yok/bozuk, `Smtp__From` bozuk | **Fail-fast: açılışta patla** | Yanlış ayar her istekte tekrar eder; açılışta patlarsa deploy/healthcheck hemen fark eder. Önceki hali: bozuk adres ilk rezervasyonda `UriFormatException` → 500, kayıt yok. |
+| **Çalışma anı arızası** | mail servisi kapalı/yavaş, SMTP düştü | **Yumuşak bağımlılık: log + devam** | Mail isteğe bağlı bir özellik; rezervasyon yine 201, warning rezervasyon id'siyle loglanır. |
+
+### Denetçi düzeltmeleri
+- **409 log gürültüsü:** EF, 23P01 hatasını `catch`'ten *önce* iki kez Error olarak (stack trace ile) loglar:
+  `Database.Command/CommandError` ve `Update/SaveChangesFailed`. Kodda yakalamak engellemez, `appsettings`'te
+  `Warning` seviyesi de yetmez (kayıt zaten Error). `ConfigureWarnings(... LogLevel.Information)` ile iki olay
+  Information'a indirildi. Bedel: ayar global, gerçek DB hataları da EF tarafında Information'a iner; yakalanmayan
+  hatalar ASP.NET tarafında yine Error loglanır. Aşama 6 alarmları "error sayısı"na bağlanırsa 409 alarm üretmez.
+- **Swagger:** handler'lar `IResult` döndürdüğü için OpenAPI kodları çıkaramıyordu (POST 201 yerine 200 görünüyordu).
+  Endpoint'lere `.Produces<T>()` / `.ProducesProblem(...)` eklendi.
+- **404 tutarlılığı:** `GET /api/rooms/{id}` artık boş gövde yerine ProblemDetails döner.
+- **Mail servisi iptal logu:** reservations-api 3 sn'de vazgeçince mail servisi bunu "mail gönderilemedi" diye
+  Error loglamıyor (`when (!ct.IsCancellationRequested)`).
+- **`Smtp__From`** açılışta doğrulanır (fail-fast).
+
+### Senkron çağrının zayıflığı ve ileride çözüm
+Senkron çağrı (a) yanıta en fazla +3 sn ekler, (b) mail kaybolur (retry ve "gönderilemedi" kaydı yok),
+(c) reservations-api mail servisinin adresine/sürümüne bağlıdır. **Outbox:** rezervasyonla aynı transaction'da
+`outbox` satırı yaz, arka plan işçisi gönderir ve başarısızsa tekrar dener (idempotency anahtarı = rezervasyon id).
+Alternatif: mesaj kuyruğu (RabbitMQ vb.). Videoda karşılığı olmadığı için şimdi araç eklenmedi.
+
 ## Henüz yok / sonraki adım
 - Otomatik test yok (CI aşamasında eklenecek).
 - **Kimlik doğrulama yok (bilinçli kısayol, `shortcut:` yorumu `ApiEndpoints.cs`'te):** e-postayı bilen herkes o kişinin
@@ -128,5 +208,12 @@ hatasıyla düşer. Ya da `psql` ile exclusion constraint'i düşür, çakışan
   kontrolü eklenecek.
 - Sonraya bırakılanlar (denetçi önerileri): `"Active"/"Cancelled"` sabitleri, `GuestName`/`Email` uzunluk ve tarih
   aralığı sınırları, `dotnet ef` için ortam değişkeni notu, `Down` migration'ında `btree_gist`.
-- 1b: mail-service-api + Mailpit, rezervasyon sonrası HTTP çağrısı. 1c: React frontend.
+- **Outbox/kuyruk + idempotency yok:** mail çağrısı senkron, kaybolan mail geri gelmez (deney 1 ve 2). Çözüm yönü
+  yukarıda ("Senkron çağrının zayıflığı").
+- **mail-service-api'de kimlik doğrulama yok (bilinçli kısayol):** sadece compose ağı ve `127.0.0.1:5002`
+  koruyor; ağdaki herkes `POST` ile istediği adrese mail attırabilir. Kalıcı çözüm: servisler arası token/mTLS.
+- **SMTP TLS/auth yok (Aşama 6):** `SecureSocketOptions.None`, sadece Mailpit için. Gerçek SMTP'de TLS + kimlik gerekir.
+- Sonraya bırakılanlar (1b denetçisi): e-posta regex'i çok geniş (`"<>` geçer; MimeKit reddederse mail 502 olur),
+  iki serviste ayrı `ReservationMailRequest` kopyası (Aşama 5'te sözleşme testi).
+- 1c: React frontend.
 - Commit'ler `features/uygulama-v01` dalında; push/PR Taha onayı bekliyor.
