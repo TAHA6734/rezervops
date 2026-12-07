@@ -44,10 +44,11 @@ CI'ın "kırmızı/yeşil" kararı testlerden gelir. Önce test olmalı, sonra o
 Bu yüzden onu sadece integration testi doğrulayabilir.
 
 ### Neden InMemory değil, Testcontainers
-EF Core'un InMemory sağlayıcısı SQL üretmez; LINQ sorgusunu bellekte C# olarak çalıştırır. Sonuçları:
-1. **Eski `IsFree` hatası görünmez.** Aşama 1'de tarihli arama 500 veriyordu: EF, sorgunun içindeki C# metodunu
-   (`IsFree`) SQL'e çeviremiyordu. InMemory'de çeviri yok, C# metodu bellekte sorunsuz çalışır → test **yeşil**.
-   Gerçekte (Postgres) **500**. Yani test, yakalaması gereken hatayı gizler.
+EF Core'un InMemory sağlayıcısının da bir sorgu çeviri katmanı var, ama **SQL üretmez**; sorguyu bellekteki
+koleksiyonlar üzerinde çalıştırır. Bilinmeyen bir C# metot çağrısını da bellekte çalıştırmaya izin verir. Sonuçları:
+1. **Eski `IsFree` hatası büyük olasılıkla görünmez.** Aşama 1'de tarihli arama 500 veriyordu: EF, sorgunun içindeki
+   C# metodunu (`IsFree`) SQL'e çeviremiyordu. InMemory'de bu metot bellekte çalıştırılabilir → test büyük olasılıkla
+   **yeşil** geçer (denenmedi). Gerçekte (Postgres) **500**. Yani test, yakalaması gereken hatayı gizler.
 2. **409 hiç oluşmaz.** EXCLUDE kısıtı Postgres özelliği (btree_gist). InMemory'de kısıt yok; çakışan rezervasyon 201 alır.
 3. **Uygulama açılmaz.** `Program.cs` açılışta `Database.Migrate()` çağırıyor; bu ilişkisel veritabanı ister, InMemory'de hata fırlatır.
 
@@ -159,8 +160,9 @@ Başarısız! - Başarısız: 4, Başarılı: 15, Toplam: 19
 Ne gördük: tarihli arama kullanan 4 testin hepsi 500 aldı. Diğer 15 test (rezervasyon, iptal, mail) etkilenmedi,
 çünkü onlar arama sorgusunu kullanmıyor. Aşama 1'de bu hatayı elle smoke testte bulmuştuk; artık her `dotnet test` buluyor.
 
-**InMemory ile aynı test:** sağlayıcı `UseInMemoryDatabase` olsaydı `IsFree` bellekte C# olarak çalışırdı.
-`Tarihli_otel_aramasi_200` **yeşil** geçerdi ve hata canlıya giderdi. (Ayrıca `Migrate()` InMemory'de patladığı için
+**InMemory ile aynı test (denenmedi, beklenen):** sağlayıcı `UseInMemoryDatabase` olsaydı InMemory SQL üretmediği ve
+bilinmeyen C# metodunu bellekte çalıştırmaya izin verdiği için `IsFree` hata vermezdi. `Tarihli_otel_aramasi_200`
+büyük olasılıkla **yeşil** geçer, hata canlıya giderdi. (Ayrıca `Migrate()` InMemory'de patladığı için
 uygulama hiç açılmazdı; açılsa bile 409 testi kısıt olmadığı için kırmızı olurdu.) Ayrı bir InMemory projesi kurulmadı.
 
 ### Henüz yok
