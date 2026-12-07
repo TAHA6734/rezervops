@@ -31,7 +31,9 @@ gerekirse tek commit geri alınabilir (`git revert`).
 ## PR akışı
 Videodaki "feature → review → merge" döngüsü:
 
-1. `main`'den dal aç: `git switch main; git pull; git switch -c features/<kisa-ad>`
+1. `main`'den dal aç: `git switch main; if ($?) { git pull }; if ($?) { git switch -c features/<kisa-ad> }`
+   (PowerShell 5.1'de `;` önceki komutun sonucuna bakmaz; `if ($?)` önceki adım başarılıysa devam eder.
+   Yoksa `pull` başarısız olsa da dal eski `main`'den açılır.)
 2. Küçük commit'lerle çalış.
 3. **Review:** PR açmadan önce `denetci` alt ajanı değişiklikleri inceler. Bulgular Taha'ya gösterilir,
    düzeltmeler ayrı commit olarak eklenir.
@@ -67,9 +69,9 @@ Büyük sayı artınca küçükler sıfırlanır. `0.x` sürümleri "henüz kara
 
 Etiket, PR merge edildikten sonra güncel `main`'e atılır:
 ```powershell
-git switch main; git pull                        # etiket bu commit'e atılacak
-git tag -a v0.1.0 -m "Aşama 1: uygulama v0.1"   # açıklamalı etiket
-git push origin v0.1.0                           # etiketler ayrıca push edilir
+git switch main; if ($?) { git pull }                            # etiket bu commit'e atılacak
+if ($?) { git tag -a v0.1.0 -m "Aşama 1: uygulama v0.1" }        # açıklamalı etiket; pull başarısızsa atılmaz
+if ($?) { git push origin v0.1.0 }                               # etiketler ayrıca push edilir
 ```
 Not: ruleset sadece dalları koruyor; etiketler şimdilik korumasız (silinebilir, taşınabilir).
 İleride ayrı bir tag ruleset'i eklenebilir.
