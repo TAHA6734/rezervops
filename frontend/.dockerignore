@@ -1,0 +1,8 @@
+# Build context'e girmesin: imajda npm ci ile temiz kurulur / yeniden derlenir
+node_modules
+dist
+.vite
+*.log
+# İmajın kendi tarif dosyaları kaynak koda gerekmez
+Dockerfile
+.dockerignore
