@@ -377,4 +377,9 @@ Tarayıcıdan yapılan rezervasyon veritabanına yazılıyor ve onay maili Mailp
 - **Geri/ileri tuşunda form alanları URL ile eşitlenmiyor** (Ana sayfa ve otel detayı): sonuçlar doğru, sadece
   alanlarda eski değer kalabiliyor. Kozmetik.
 - **Fast Refresh:** `fieldForDetail` bileşen dosyasından export ediliyor. Test yazılırken ayrı dosyaya taşınacak.
+- **Bozuk tarihli URL (`/?checkIn=bozuk`):** API bağlama hatasında `text/plain` 400 dönüyor, frontend genel
+  "İşlem tamamlanamadı." gösteriyor. Kullanıcı takvimle bu duruma düşemez; sadece elle yazılmış URL'de olur.
+- **400 gövdesinde Development hata sayfası (stack trace) dönüyor:** `ASPNETCORE_ENVIRONMENT=Development` olduğu için
+  Dev'de beklenen bir durum. Aşama 4'te Prod namespace'inde bu sayfanın **kapalı** olduğu test edilecek, Aşama 5'te
+  OWASP ZAP ile de kontrol edilecek (stack trace sızıntısı = bilgi ifşası).
 - Küçükler: favicon yok (konsolda 404), 409 tarayıcı konsolunda "hata" olarak görünüyor (beklenen davranış).
