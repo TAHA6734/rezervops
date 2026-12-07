@@ -47,12 +47,26 @@ export default function Confirmation() {
     ['Toplam', formatPrice(n * room.pricePerNight)],
   ]
 
+  // Onay linki sonradan açılabilir: iptal edilmiş rezervasyon "alındı" diye gösterilmesin
+  const cancelled = r.status === 'Cancelled'
+
   return (
     <Wrap>
-      <span className="flex size-12 items-center justify-center rounded-full bg-turkuaz text-white">
-        <CheckIcon width={26} height={26} />
-      </span>
-      <h1 className="mt-4 text-4xl">Rezervasyonunuz alındı</h1>
+      {cancelled ? (
+        <>
+          <span aria-hidden="true" className="flex size-12 items-center justify-center rounded-full bg-nar/10 text-3xl leading-none text-nar">
+            ×
+          </span>
+          <h1 className="mt-4 text-4xl text-nar">Bu rezervasyon iptal edildi</h1>
+        </>
+      ) : (
+        <>
+          <span className="flex size-12 items-center justify-center rounded-full bg-turkuaz text-white">
+            <CheckIcon width={26} height={26} />
+          </span>
+          <h1 className="mt-4 text-4xl">Rezervasyonunuz alındı</h1>
+        </>
+      )}
       <dl className="mt-8 grid max-w-xl grid-cols-[auto_1fr] gap-x-6 gap-y-3 rounded-md border border-kum bg-white p-5 text-sm">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
@@ -61,9 +75,11 @@ export default function Confirmation() {
           </div>
         ))}
       </dl>
-      <p className="mt-4 flex items-center gap-2 text-sm text-ink/70">
-        <CheckIcon width={16} height={16} className="text-turkuaz" /> Onay maili {r.email} adresine gönderildi.
-      </p>
+      {!cancelled && (
+        <p className="mt-4 flex items-center gap-2 text-sm text-ink/70">
+          <CheckIcon width={16} height={16} className="text-turkuaz" /> Onay maili {r.email} adresine gönderildi.
+        </p>
+      )}
       <div className="mt-6 flex gap-6 text-sm font-medium">
         <Link to={`/rezervasyonlarim?email=${encodeURIComponent(r.email)}`} className="text-cini underline underline-offset-4">
           Rezervasyonlarım
