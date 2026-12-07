@@ -197,7 +197,140 @@ Senkron çağrı (a) yanıta en fazla +3 sn ekler, (b) mail kaybolur (retry ve "
 `outbox` satırı yaz, arka plan işçisi gönderir ve başarısızsa tekrar dener (idempotency anahtarı = rezervasyon id).
 Alternatif: mesaj kuyruğu (RabbitMQ vb.). Videoda karşılığı olmadığı için şimdi araç eklenmedi.
 
-## Henüz yok / sonraki adım
+## Aşama 1c: React frontend + nginx
+
+### Ne yaptık
+- `frontend/`: Vite + React + TypeScript + Tailwind v4 + react-router. Tüm metinler Türkçe, tarih ve fiyat
+  `Intl` ile tr-TR biçiminde. Sayfalar: arama (`/`), otel detayı (`/oteller/:id`), rezervasyon formu
+  (`/rezervasyon`, gece sayısı ve toplam canlı hesaplanır), onay (`/rezervasyon/:id`), Rezervasyonlarım
+  (`/rezervasyonlarim`, iptal öncesi onay sorar).
+- Tüm API çağrıları tek modülde (`src/api.ts`) ve **sadece göreli yol** (`/api/...`) kullanıyor. Ağ hatası,
+  502/503/504 veya JSON olmayan yanıt "Sunucuya şu an ulaşılamıyor" mesajına çevriliyor: beyaz ekran yok.
+- Form hataları: 400 → mesaj ilgili alanın altına, 409 → "Bu oda seçilen tarihlerde dolu", 404 → "Oda bulunamadı".
+- Geliştirme için `vite.config.ts` içinde `/api` → `http://localhost:5001` proxy'si var (`npm run dev` + hot reload).
+- Tasarım İznik çinisi temalı: çini mavisi, turkuaz, nar kırmızısı ve ana sayfada 8 köşeli yıldız deseni.
+
+### DevOps dosyaları
+- **`frontend/Dockerfile` (multi-stage):** `node:24.21.0-alpine` ile `npm ci` + `npm run build` yapılır, çıktı
+  `nginxinc/nginx-unprivileged:1.30.6-alpine` ile sunulur. Son imajda Node ve kaynak kod yok; nginx root değil,
+  `uid=101` ile 8080'de çalışıyor. Sürümler yama düzeyinde sabit, `package-lock.json` repoda.
+- **`frontend/nginx.conf`:**
+  - Statik dosyalar ve SPA fallback (`try_files ... /index.html`).
+  - `/assets/` 1 yıl `immutable` cache alır (dosya adları hash'li). `index.html` `no-cache`.
+  - `/api/` reverse proxy ile `reservations-api:8080`'e gider. Adres değişkende tutuluyor ve
+    `resolver 127.0.0.11` var, yani ad her istekte Docker DNS'e sorulur.
+  - `proxy_connect_timeout 3s` (aşağıda Hata B).
+- **compose `frontend` servisi:** `127.0.0.1:${FRONTEND_HOST_PORT:-3000}:8080`, healthcheck,
+  **`depends_on` yok.** Site API'siz de açılmalı ve anlaşılır bir hata göstermeli. `service_healthy` olsaydı API
+  bozukken site hiç kalkmazdı.
+
+### Neden böyle (kavramlar)
+- **Vite env'leri build-time:** `import.meta.env.VITE_*` derleme sırasında JS dosyasının içine metin olarak gömülür.
+  API adresi böyle verilseydi her ortam (Dev/Test/Prod) için ayrı imaj derlemek gerekirdi.
+- **Reverse proxy = "aynı imaj her ortamda":** frontend sadece `/api/...` bilir. İsteği nereye yönlendireceğine
+  ortamın nginx'i (Aşama 4'te Kubernetes ingress) karar verir. Test edilen imajın aynısı canlıya çıkar.
+- **Resolver neden gerekli:** sabit `proxy_pass http://reservations-api:8080` yazılırsa nginx adı açılışta bir kez
+  çözer. API yoksa nginx hiç açılmaz (deney 2). API yeniden başlayıp IP'si değişirse nginx eski IP'ye gitmeye devam eder.
+
+### Uçtan uca sonuçlar (gerçek)
+| Kontrol | Sonuç |
+|---|---|
+| `docker compose up --build -d` + `ps` | 5 servis `healthy`, tüm portlar `127.0.0.1`'e bağlı |
+| Ara → Boğaz Palas → Standart Oda → form (10–13 Mayıs 2027) | 201, `/rezervasyon/11` onay sayfası, 3 gece, ₺7.500,00 |
+| Mailpit `localhost:8025` | "Rezervasyon onayı #11 - Boğaz Palas Otel" geldi → **Aşama 1 bitiş kriteri sağlandı** |
+| Aynı oda ve tarihle tekrar rezervasyon | 409 → "Bu oda seçilen tarihlerde dolu" (tarayıcı konsolunda 409 normal) |
+| Rezervasyonlarım + iptal | Onay sorduktan sonra durum "İptal edildi" oldu |
+| `/oteller/1?...` doğrudan açma / yenileme | 200, sayfa açılıyor (SPA fallback) |
+| `/assets/index-*.js` | `Cache-Control: public, max-age=31536000, immutable` |
+| `/index.html` ve `/oteller/1` | `Cache-Control: no-cache` |
+| `/assets/yok.js` | 404 (index.html'e düşmüyor) |
+
+Ekran görüntüleri:
+- [Onay sayfası, masaüstü](screenshots/1c-onay-masaustu.png)
+- [Onay sayfası, mobil](screenshots/1c-onay-mobil.png)
+- [Ana sayfa, mobil](screenshots/1c-ana-sayfa-mobil.png)
+- [İptal edilmiş rezervasyonun onay sayfası](screenshots/1c-onay-iptal-edildi.png)
+
+### Bilerek bozma deneyleri (gerçek sonuçlar)
+**Deney 1: `docker compose stop reservations-api`, site ne gösteriyor?**
+- `localhost:3000/` 200 döndü, site açıldı. `localhost:3000/api/cities` ise 502 döndü (nginx API'ye ulaşamadı).
+- Arama yapınca beyaz ekran yerine form yerinde kaldı ve "Sunucuya şu an ulaşılamıyor. Lütfen biraz sonra tekrar
+  deneyin." uyarısı göründü. Bu uyarı Hata B düzeltmesinden sonra 3,0 sn'de geliyor.
+  [API kapalı](screenshots/1c-bozma1-api-kapali.png) · [3 sn'de uyarı](screenshots/1c-bozma1-api-kapali-timeout.png)
+- `docker compose start reservations-api` sonrası sayfa yenilenmeden aynı "Otel ara" sonuç getirdi (Hata A
+  düzeltmesinden sonra). [API geri geldi](screenshots/1c-bozma1-api-geri-geldi.png)
+
+**Deney 2: resolver olmasa ne olurdu?**
+- API durdurulmuşken `resolver` ve `set` satırları silindi, `proxy_pass http://reservations-api:8080;` yazıldı.
+- `docker compose up -d --build frontend` sonrası log'da şu satır çıktı:
+  `[emerg] host not found in upstream "reservations-api" in /etc/nginx/conf.d/default.conf:15`.
+- nginx açılamadı: `localhost:3000` cevap vermedi (HTTP 000) ve `restart: unless-stopped` konteyneri 3 kez yeniden
+  başlattı. **Statik site bile sunulamadı.** Sonuç: sabit upstream yazmak, `depends_on` olmasa bile frontend'i
+  API'ye gizlice bağlıyor.
+- `git restore frontend/nginx.conf` + API'yi başlatma sonrası iki servis de `healthy` oldu, `/` ve `/api/cities`
+  200 döndü.
+
+### Yakalanan hatalar
+**Hata A: API geri gelince aynı arama tekrar çalışmıyordu (`bd03183`)**
+- *Belirti:* API kapalıyken arama yapıldı, uyarı çıktı. API açıldıktan sonra aynı "Otel ara" tıklandı ama uyarı
+  ekranda kaldı ve hiç istek gitmedi.
+- *Kök neden:* aramayı yapan `useEffect` sadece URL parametrelerine (`city`, `checkIn`, `checkOut`) bağlıydı. Aynı
+  değerlerle `setParams` URL'yi değiştirmediği için effect yeniden çalışmadı. Yani "yeniden dene" diye bir yol yoktu.
+- *Düzeltme:* her gönderimde artan bir `searchCount` sayacı effect'in bağımlılıklarına eklendi.
+  [Hatanın ekranı](screenshots/1c-bozma1-tekrar-istek-asili.png)
+
+**Hata B: API durunca istek 60 sn asılı kalıyordu (`9d23dee`)**
+- *Belirti:* API durdurulduktan hemen sonra yapılan aramada 10 sn beklense de uyarı gelmedi.
+- *Kök neden:* `resolver ... valid=10s` cevabı 10 sn önbellekte tutuyor. API konteyneri durunca IP'si ağdan kalkıyor,
+  ama nginx önbellekteki eski IP'ye bağlanmayı deniyor. O IP'de cevap veren (bağlantıyı reddeden) kimse olmadığı için
+  nginx `proxy_connect_timeout`'un varsayılanı olan **60 sn** bekliyordu. DNS yeniden sorulunca isim bulunamıyor ve
+  hemen 502 dönüyor; sorun sadece bu ara pencerede.
+- *Düzeltme:* `/api/` bloğuna `proxy_connect_timeout 3s`. Aynı LAN'daki konteynere bağlanmak milisaniyeler sürer,
+  3 sn bol bol yeter. Ölçüm: uyarı 3,0 sn'de geldi.
+- *Ders:* "bağlantı reddedildi" anında görünür, "cevap yok" ise zaman aşımına kadar bekletir. Her proxy/istemci
+  çağrısında zaman aşımı bilinçli seçilmeli (1b'de mail istemcisine 3 sn vermiştik, aynı mantık).
+
+**Onay sayfası iptali göstermiyordu (`083c016`):** sayfa `status`'u okumuyordu. İptal edilmiş rezervasyonun linki
+açılınca da yeşil tik ve "alındı" yazıyordu. Artık nar kırmızısı "Bu rezervasyon iptal edildi" görünüyor ve mail
+notu gizleniyor.
+
+### Komutlar
+```powershell
+docker compose up -d --build            # frontend imajını da derler
+docker compose ps                       # 5 servis healthy
+curl.exe -I http://localhost:3000/assets/<dosya>.js   # immutable başlığı
+docker compose stop reservations-api    # deney 1
+docker compose logs frontend            # deney 2: host not found in upstream
+git restore frontend/nginx.conf         # deney 2'yi geri al
+cd frontend; npm run dev                # geliştirme: http://localhost:5173, /api → 5001
+```
+
+## Aşama 1 özeti
+**Ne kurduk:** tek komutla (`docker compose up --build`) ayağa kalkan 5 servislik bir Dev ortamı kurduk:
+- `postgres`
+- `reservations-api` (.NET 10, EF Core)
+- `mail-service-api` (.NET 10, MailKit)
+- `mailpit` (sahte SMTP)
+- `frontend` (React + nginx)
+
+Tarayıcıdan yapılan rezervasyon veritabanına yazılıyor ve onay maili Mailpit'e düşüyor.
+
+**Gördüğümüz DevOps kavramları:**
+- **Konteyner imajı ve multi-stage build:** derleme ortamı ile çalışma ortamı ayrı, son imaj küçük. Root olmayan
+  kullanıcı kullanılıyor ve imaj sürümleri sabit.
+- **Compose ile Dev ortamı:** servis adı = DNS adı. İç port ile host portu ayrı. Portlar sadece `127.0.0.1`'e
+  açılıyor. Sırlar `.env` dosyasında, repoda sadece `.env.example` var.
+- **Healthcheck ve `depends_on`:** "başladı" ile "hazır" aynı şey değil. Sert bağımlılık (`service_healthy`) ile
+  yumuşak bağımlılık (bağlama, hatayı yönet) arasındaki seçim.
+- **Fail-fast ve dayanıklılık:** yapılandırma hatası açılışta patlar. Çalışma anındaki bağımlılık hatası ise
+  zaman aşımı + anlaşılır mesajla yönetilir (mail 3 sn, nginx 3 sn).
+- **Reverse proxy ve "aynı imaj her ortamda":** build-time env yerine göreli yol kullanılıyor. Çalışma anında
+  DNS çözümü var (resolver).
+- **Cache stratejisi:** hash'li asset'ler `immutable`, giriş dosyası `no-cache`.
+- **Bilerek bozma:** her alt aşamada hata kasten üretildi ve gözlendi. Yakalanan gerçek hatalar: `IsFree` 500,
+  aramayı yeniden deneme yok, 60 sn proxy beklemesi.
+
+### Henüz yok (Aşama 1 sonu)
 - Otomatik test yok (CI aşamasında eklenecek).
 - **Kimlik doğrulama yok (bilinçli kısayol, `shortcut:` yorumu `ApiEndpoints.cs`'te):** e-postayı bilen herkes o kişinin
   rezervasyonlarını listeler; ID'ler ardışık olduğundan herkes herkesin rezervasyonunu iptal edebilir.
@@ -215,5 +348,12 @@ Alternatif: mesaj kuyruğu (RabbitMQ vb.). Videoda karşılığı olmadığı i�
 - **SMTP TLS/auth yok (Aşama 6):** `SecureSocketOptions.None`, sadece Mailpit için. Gerçek SMTP'de TLS + kimlik gerekir.
 - Sonraya bırakılanlar (1b denetçisi): e-posta regex'i çok geniş (`"<>` geçer; MimeKit reddederse mail 502 olur),
   iki serviste ayrı `ReservationMailRequest` kopyası (Aşama 5'te sözleşme testi).
-- 1c: React frontend.
-- Commit'ler `features/uygulama-v01` dalında; push/PR Taha onayı bekliyor.
+- **Frontend testi yok:** `fieldForDetail`, `nights` ve hata eşlemesi elle doğrulandı. Aşama 3'te birim testi
+  (Vitest), Aşama 5'te uçtan uca test (Playwright) eklenecek.
+- **Frontend healthcheck sadece nginx'e bakıyor:** API kapalıyken de `healthy` görünüyor. Bu bilinçli, çünkü
+  sitenin kendisi ayakta.
+- **Imajlar yama düzeyinde sabit ama `@sha256` özetine sabit değil** (`node:24.21.0-alpine`,
+  `nginx-unprivileged:1.30.6-alpine`). Aşama 3'te diğer imajlarla birlikte ele alınacak.
+- **Yeni araç sürümleri:** TypeScript 7.0.2 (native derleyici) ve react-router 7 (güncel sürüm 8). Uyumsuzluk
+  çıkarsa TS 5.x'e düşülebilir.
+- Küçükler: favicon yok (konsolda 404), 409 tarayıcı konsolunda "hata" olarak görünüyor (beklenen davranış).
