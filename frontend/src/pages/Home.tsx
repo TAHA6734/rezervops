@@ -26,6 +26,8 @@ export default function Home() {
   const [citiesError, setCitiesError] = useState('')
   const [hotels, setHotels] = useState<Hotel[] | null>(null)
   const [error, setError] = useState('')
+  // Aynı parametrelerle tekrar "Ara" URL'yi değiştirmez; bu sayaç effect'i yine de tetikler (hata sonrası yeniden deneme)
+  const [searchCount, setSearchCount] = useState(0)
 
   useEffect(() => {
     let ignore = false
@@ -55,13 +57,14 @@ export default function Home() {
       ignore = true
       setHotels(null)
     }
-  }, [qCity, qIn, qOut])
+  }, [qCity, qIn, qOut, searchCount])
 
   function submit(e: FormEvent) {
     e.preventDefault()
     if (checkOut <= checkIn) return setFormError('Çıkış tarihi giriş tarihinden sonra olmalıdır.')
     setFormError('')
     setParams({ ...(city && { city }), checkIn, checkOut })
+    setSearchCount((n) => n + 1)
   }
 
   return (
