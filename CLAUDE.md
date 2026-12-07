@@ -49,6 +49,7 @@ Ayrıntılar (dal isimleri, commit biçimi, PR akışı, main'i dala çekme, Sem
 - `main`'e doğrudan commit yok. Her iş `features/<kisa-ad>` dalında.
 - Commit mesajı `alan: ne yapıldı`, Türkçe, kısa; commit'ler küçük ve anlamlı.
 - Push edilmiş geçmiş yeniden yazılmaz (force push yok); düzeltme yeni commit ile.
+  Tek istisna push edilmiş sır/kişi verisi (önce sırrı geçersiz kıl; ayrıntı `docs/git-akisi.md`).
 - Push ve PR, Taha onaylamadan yapılmaz.
 - PR açmadan önce `denetci` çalıştırılır, bulguları Taha'ya gösterilir ve PR şablonundaki
   "Denetçi bulguları" başlığına yazılır.
