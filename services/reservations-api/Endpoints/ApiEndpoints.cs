@@ -47,7 +47,7 @@ public static partial class ApiEndpoints
 
         app.MapGet("/api/rooms/{id:int}", async (AppDbContext db, int id) =>
             await db.Rooms.Where(r => r.Id == id).Select(ToRoomDto).FirstOrDefaultAsync() is { } room
-                ? Results.Ok(room) : Results.NotFound())
+                ? Results.Ok(room) : Problem(404, "Oda bulunamadı."))
             .WithSummary("Oda detayı (otel bilgisiyle)");
 
         app.MapPost("/api/reservations", async (AppDbContext db, MailServiceClient mail, CreateReservationRequest req) =>
