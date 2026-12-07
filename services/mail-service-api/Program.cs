@@ -1,5 +1,16 @@
+using MailServiceApi.Mail;
+
 var builder = WebApplication.CreateBuilder(args);
 
+// SMTP ayarları sadece config/ortam değişkeninden gelir: Smtp__Host, Smtp__Port, Smtp__From
+var host = builder.Configuration["Smtp:Host"];
+var port = builder.Configuration.GetValue<int?>("Smtp:Port");
+var from = builder.Configuration["Smtp:From"];
+if (string.IsNullOrWhiteSpace(host) || port is null || string.IsNullOrWhiteSpace(from))
+    throw new InvalidOperationException("Smtp__Host, Smtp__Port ve Smtp__From ortam değişkenleri tanımlı olmalı.");
+
+builder.Services.AddSingleton(new SmtpSettings(host, port.Value, from));
+builder.Services.AddSingleton<MailSender>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -12,5 +23,25 @@ if (app.Environment.IsDevelopment()){
 }
 
 app.MapGet("/health", () => Results.Text("Healthy"));
+
+app.MapPost("/api/mail/reservation-confirmation", async (
+    ReservationMailRequest req, MailSender sender, ILogger<MailSender> log, CancellationToken ct) =>
+{
+    var errors = req.Validate();
+    if (errors.Count > 0)
+        return Results.ValidationProblem(errors, title: "Geçersiz istek");
+
+    try
+    {
+        await sender.SendAsync(req, ct);
+        return Results.Ok(new { gonderildi = true });
+    }
+    catch (Exception ex)
+    {
+        // Ayrıntı sadece logda; istemciye iç hata metni verilmez.
+        log.LogError(ex, "Rezervasyon #{Id} maili gönderilemedi", req.ReservationId);
+        return Results.Problem(title: "Mail gönderilemedi", statusCode: StatusCodes.Status502BadGateway);
+    }
+});
 
 app.Run();
