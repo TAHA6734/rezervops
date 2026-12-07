@@ -3,6 +3,9 @@ node_modules
 dist
 .vite
 *.log
+# Sırlar imaja girmesin; Vite .env'deki VITE_* değerlerini derlenmiş JS'e gömer
+.env*
+!.env.example
 # İmajın kendi tarif dosyaları kaynak koda gerekmez
 Dockerfile
 .dockerignore
