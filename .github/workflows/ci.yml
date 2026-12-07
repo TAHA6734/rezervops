@@ -118,3 +118,17 @@ jobs:
       - run: npm ci         # lock dosyasına birebir uyar
       - run: npm test       # Vitest
       - run: npm run build  # tsc tip kontrolü + vite build
+
+  # Üç imajın derlendiğini doğrular. Push yok (GHCR: Aşama 3d).
+  # needs: testler kırmızıysa imaj derlemeye dakika harcanmaz; bu job "skipped" olur.
+  docker:
+    name: docker
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build services/reservations-api
+      - run: docker build services/mail-service-api
+      - run: docker build frontend
