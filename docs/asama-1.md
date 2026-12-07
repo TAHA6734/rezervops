@@ -1,7 +1,7 @@
 # Aşama 1: Uygulama v0.1 + docker compose (Dev)
 
-Kapsam: **1a (reservations-api + Postgres + compose)** bitti. 1b (mail-service-api) ve
-1c (frontend) henüz yapılmadı.
+Kapsam: **1a (reservations-api + Postgres + compose)**, **1b (mail-service-api + Mailpit)** ve
+**1c (React frontend + nginx)** tamamlandı. Aşama 1 bitti; özet en sonda.
 
 ## Ne yaptık
 - `services/reservations-api`: .NET 10 Web API, EF Core 10.0.15 + Npgsql 10.0.4, Swagger.
@@ -278,10 +278,11 @@ Ekran görüntüleri:
 - *Kök neden:* aramayı yapan `useEffect` sadece URL parametrelerine (`city`, `checkIn`, `checkOut`) bağlıydı. Aynı
   değerlerle `setParams` URL'yi değiştirmediği için effect yeniden çalışmadı. Yani "yeniden dene" diye bir yol yoktu.
 - *Düzeltme:* her gönderimde artan bir `searchCount` sayacı effect'in bağımlılıklarına eklendi.
-  [Hatanın ekranı](screenshots/1c-bozma1-tekrar-istek-asili.png)
 
 **Hata B: API durunca istek 60 sn asılı kalıyordu (`9d23dee`)**
-- *Belirti:* API durdurulduktan hemen sonra yapılan aramada 10 sn beklense de uyarı gelmedi.
+- *Belirti:* API durdurulduktan hemen sonra yapılan aramada 10 sn beklense de uyarı gelmedi; "Oteller aranıyor…"
+  asılı kaldı (istek gitmiş, cevap bekleniyor; Hata A'da ise istek hiç gitmiyordu).
+  [Hatanın ekranı](screenshots/1c-bozma1-tekrar-istek-asili.png)
 - *Kök neden:* `resolver ... valid=10s` cevabı 10 sn önbellekte tutuyor. API konteyneri durunca IP'si ağdan kalkıyor,
   ama nginx önbellekteki eski IP'ye bağlanmayı deniyor. O IP'de cevap veren (bağlantıyı reddeden) kimse olmadığı için
   nginx `proxy_connect_timeout`'un varsayılanı olan **60 sn** bekliyordu. DNS yeniden sorulunca isim bulunamıyor ve
@@ -294,6 +295,16 @@ Ekran görüntüleri:
 **Onay sayfası iptali göstermiyordu (`083c016`):** sayfa `status`'u okumuyordu. İptal edilmiş rezervasyonun linki
 açılınca da yeşil tik ve "alındı" yazıyordu. Artık nar kırmızısı "Bu rezervasyon iptal edildi" görünüyor ve mail
 notu gizleniyor.
+
+### Denetçi düzeltmeleri (1c)
+- `api.ts`: JSON olmayan her hata "ulaşılamıyor" sayılıyordu. API'nin gövdesiz 404'ü (`/api/rooms/abc`) yüzünden
+  "bulunamadı" yerine "Sunucuya ulaşılamıyor" görünüyordu. Artık sadece 502/503/504 öyle sayılıyor.
+- Tekrar aramada eski uyarı "aranıyor…" ile birlikte görünüyordu; arama başında temizleniyor.
+- `fieldForDetail` içindeki `'ad'` parçası çok genişti ("bulunam**ad**ı"); sadece "misafir" kaldı.
+- Onay notu "gönderildi" yerine "gönderilecek" diyor: mail yumuşak bağımlılık, 201 mailin gittiğini garanti etmez.
+- Rezervasyonlarım: bir oda alınamazsa tüm liste düşmüyor (`Promise.allSettled`).
+- `.dockerignore`: `.env*` dışlandı (Vite `.env`'deki `VITE_*` değerlerini JS'e gömerdi).
+- Ekran görüntüleri sahte misafir verisiyle yeniden çekildi (repo public).
 
 ### Komutlar
 ```powershell
@@ -357,4 +368,13 @@ Tarayıcıdan yapılan rezervasyon veritabanına yazılıyor ve onay maili Mailp
   `nginx-unprivileged:1.30.6-alpine`). Aşama 3'te diğer imajlarla birlikte ele alınacak.
 - **Yeni araç sürümleri:** TypeScript 7.0.2 (native derleyici) ve react-router 7 (güncel sürüm 8). Uyumsuzluk
   çıkarsa TS 5.x'e düşülebilir.
+- **nginx güvenlik başlıkları ve gzip yok** (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`/CSP).
+  Aşama 5'te OWASP ZAP ile tespit edilip eklenecek. Not: `/assets/` ve `= /index.html` bloklarının kendi
+  `add_header`'ı olduğu için server seviyesindeki başlıklar oralara miras geçmez, bloklarda tekrar yazılmalı.
+- **`todayIso` tarayıcının yerel saatini kullanıyor, API ise UTC+3:** Türkiye dışındaki bir kullanıcıda gün
+  sınırında istemci ile sunucu farklı "bugün" görebilir. Sunucu yine 400 döner, mesaj giriş alanına düşer
+  (zararsız). Çözüm: `Intl` ile `timeZone: 'Europe/Istanbul'`.
+- **Geri/ileri tuşunda form alanları URL ile eşitlenmiyor** (Ana sayfa ve otel detayı): sonuçlar doğru, sadece
+  alanlarda eski değer kalabiliyor. Kozmetik.
+- **Fast Refresh:** `fieldForDetail` bileşen dosyasından export ediliyor. Test yazılırken ayrı dosyaya taşınacak.
 - Küçükler: favicon yok (konsolda 404), 409 tarayıcı konsolunda "hata" olarak görünüyor (beklenen davranış).
