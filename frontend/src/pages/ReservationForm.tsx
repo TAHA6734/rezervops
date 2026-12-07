@@ -10,14 +10,14 @@ type Field = 'guestName' | 'email' | 'checkIn' | 'checkOut'
 type Errors = Partial<Record<Field, string>>
 
 // Sunucunun 400 detail metnini anahtar kelimeyle bir alana eşler; eşleşmezse null (form üstü banner).
-// Sıra önemli: "adresi" içinde "ad" geçtiği için e-posta önce, "Çıkış tarihi giriş..." için çıkış önce bakılır.
+// Sıra önemli: "Çıkış tarihi giriş..." mesajı çıkış alanına gitsin diye çıkış girişten önce bakılır.
 export function fieldForDetail(detail: string): Field | null {
   const d = detail.toLocaleLowerCase('tr-TR')
   if (d.includes('e-posta')) return 'email'
   if (d.includes('çıkış')) return 'checkOut'
   if (d.includes('giriş')) return 'checkIn'
   if (d.includes('tarih')) return 'checkOut'
-  if (d.includes('misafir') || d.includes('ad')) return 'guestName'
+  if (d.includes('misafir')) return 'guestName'
   return null
 }
 
