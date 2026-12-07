@@ -71,8 +71,9 @@ jobs:
           -assemblyfilters:"+ReservationsApi;+MailServiceApi"
           -filefilters:"-**/Migrations/**;-**/obj/**"
 
+      # Build kırılınca rapor oluşmaz; bu adım ikinci, yanıltıcı bir hata vermesin diye dosya yoksa atlanır.
       - name: Job summary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('coverage/SummaryGithub.md') != '' }}
         run: cat coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
       # ReportGenerator'ın kendi eşik parametresi ücretsiz sürümde yok (bilinmeyen parametre deyip exit 0
