@@ -1,4 +1,4 @@
-# Aşama 1a/1b: Dev ortamı. Tek komut: docker compose up --build
+# Aşama 1a/1b/1c: Dev ortamı. Tek komut: docker compose up --build
 # Değerler .env dosyasından gelir (.env.example'dan kopyala).
 
 services:
@@ -74,6 +74,21 @@ services:
       retries: 5
       start_period: 10s
     restart: unless-stopped
+
+  frontend:
+    build: ./frontend                         # multi-stage: Node ile derle → nginx ile sun
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:8080"   # tarayıcı: http://localhost:3000
+    healthcheck:
+      # 127.0.0.1: "localhost" IPv6'ya (::1) çözülebilir, nginx sadece IPv4 dinliyor
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    # NOT: reservations-api'ye depends_on YOK (bilerek). Site API'siz de açılmalı ve
+    # "sunucuya ulaşılamıyor" demeli. service_healthy olsaydı API bozukken site hiç kalkmazdı.
+    # nginx'teki resolver sayesinde nginx açılışta API'nin adını çözmek zorunda değil.
 
 volumes:
   pgdata:
