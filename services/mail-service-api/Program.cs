@@ -9,6 +9,9 @@ var from = builder.Configuration["Smtp:From"];
 if (string.IsNullOrWhiteSpace(host) || port is null || string.IsNullOrWhiteSpace(from))
     throw new InvalidOperationException("Smtp__Host, Smtp__Port ve Smtp__From ortam değişkenleri tanımlı olmalı.");
 
+// Yapılandırma hatası → fail-fast: bozuk From her istekte 502 vermesin, açılışta patlasın.
+if (!MimeKit.MailboxAddress.TryParse(from, out _))
+    throw new InvalidOperationException("Smtp__From geçerli bir adres değil (örn. Rezervops <noreply@rezervops.local>).");
 builder.Services.AddSingleton(new SmtpSettings(host, port.Value, from));
 builder.Services.AddSingleton<MailSender>();
 builder.Services.AddEndpointsApiExplorer();
