@@ -6,6 +6,8 @@ import Layout from './components/Layout'
 import { ErrorPage, NotFound } from './components/ErrorPage'
 import Home from './pages/Home'
 import HotelDetail from './pages/HotelDetail'
+import ReservationForm from './pages/ReservationForm'
+import Confirmation from './pages/Confirmation'
 
 const router = createBrowserRouter([
   {
@@ -15,6 +17,8 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Home /> },
       { path: 'oteller/:id', element: <HotelDetail /> },
+      { path: 'rezervasyon', element: <ReservationForm /> },
+      { path: 'rezervasyon/:id', element: <Confirmation /> },
       { path: '*', element: <NotFound /> },
     ],
   },
