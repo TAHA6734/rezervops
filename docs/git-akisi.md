@@ -15,7 +15,7 @@ Bir dal bir iş içindir. İş merge edilince dal silinir.
 ## Commit mesajları
 Biçim: `alan: ne yapıldı`. Türkçe, kısa, tek satır; gerekirse altına boş satır + açıklama.
 
-- **alan:** değişen yer. `reservations-api`, `mail-service-api`, `frontend`, `compose`, `docs`, `github`...
+- **alan:** değişen yer. `reservations-api`, `mail-service-api`, `frontend`, `compose`, `docs`, `github`, `claude`...
 - **ne yapıldı:** sonucu anlat, şimdiki zaman ya da sonuç cümlesi.
 
 Repodan gerçek örnekler:
@@ -65,20 +65,29 @@ etiket Acceptance'a kurulumu tetikleyecek, GitHub Releases'ta görünecek.
 
 Büyük sayı artınca küçükler sıfırlanır. `0.x` sürümleri "henüz kararlı değil" demektir (Aşama 1 = v0.1).
 
+Etiket, PR merge edildikten sonra güncel `main`'e atılır:
 ```powershell
+git switch main; git pull                        # etiket bu commit'e atılacak
 git tag -a v0.1.0 -m "Aşama 1: uygulama v0.1"   # açıklamalı etiket
 git push origin v0.1.0                           # etiketler ayrıca push edilir
 ```
+Not: ruleset sadece dalları koruyor; etiketler şimdilik korumasız (silinebilir, taşınabilir).
+İleride ayrı bir tag ruleset'i eklenebilir.
 
 ## Geçmişi düzeltmek: push'tan önce serbest, sonra yasak
 - **Push'tan önce** geçmiş sadece senin bilgisayarında. Düzeltmek serbest:
   `git commit --amend` (son commit'i düzelt), `git rebase -i` (commit'leri birleştir/sırala),
-  `git commit --fixup` + `git rebase --autosquash`.
+  `git commit --fixup=<hash>` + `git rebase -i --autosquash main` (düzeltmeyi hedef commit'e katar).
 - **Push'tan sonra** başkası o commit'leri çekmiş olabilir. Geçmişi değiştirip `push --force` yaparsan
   onların geçmişi seninkinden ayrılır, iş kaybolabilir. Hata varsa **yeni commit** ile düzelt
   (gerekirse `git revert`).
 - `main`'de bu kural zorunlu: ruleset force push'u ve dal silmeyi engelliyor.
 
-İstisna: repoya sır ya da gerçek kişi verisi girmişse geçmiş temizlenmek zorunda. Aşama 1'de ekran
-görüntülerindeki gerçek isim, push'tan önce fark edildiği için rebase ile temizlendi. Push edilmiş bir
-sır ise temizlenmekle yetinilmez: **sır hemen geçersiz kılınır** (şifre/token değiştirilir).
+**Sır istisnası:** push edilmiş bir sır ya da gerçek kişi verisi, kuralın tek istisnasıdır.
+1. **Önce sır hemen geçersiz kılınır** (şifre/token değiştirilir). Public repoda push edilen sır
+   saniyeler içinde kopyalanmış sayılır; geçmişi temizlemek tek başına yetmez.
+2. Sonra geçmiş temizlenebilir. Sır `main`'e girdiyse ruleset force push'u engeller (bypass listesi boş);
+   temizlik ruleset'in **geçici olarak kapatılmasını** gerektirir. Bu kararı Taha verir.
+
+Karşılaştırma: Aşama 1'de ekran görüntülerindeki gerçek isim **push'tan önce** fark edildi. Bu yüzden
+istisnaya gerek kalmadı, normal kuralla (rebase) temizlendi.

@@ -28,7 +28,7 @@ Değerler `gh api repos/TAHA6734/rezervops/rulesets/28956865` çıktısından al
 | Dismiss stale approvals on push | kapalı | Onay zorunlu olmadığı için anlamı yok. |
 | Require review from Code Owners | kapalı | Tek kişilik projede `CODEOWNERS` yok. |
 | Require approval of the most recent push | kapalı | Onay zorunlu olmadığı için anlamı yok. |
-| Require conversation resolution | açık | PR'da açılmış bir yorum çözülmeden merge edilemez. Bulgular "görmezden gelinerek" geçilemez. |
+| Require conversation resolution | açık | Kod satırına yazılmış review yorumları "Resolve" edilmeden merge edilemez. PR'ın altındaki normal yorumları kilitlemez; tek kişilik projede yorumu Taha kendisi de çözebilir. |
 | İzin verilen merge yöntemleri | merge, squash, rebase | Şimdilik hepsi açık. Bu projede merge commit kullanıyoruz (PR #1–#4 öyle). |
 | Require status checks to pass | **yok** | Henüz CI yok. Aşama 3'te açılacak (aşağıda). |
 
@@ -45,14 +45,17 @@ karşılığı henüz doğrulanmadı. Onay sayısı 0 iken bir etkisi olması be
   Code Owners da açılır.
 
 ## Status checks: Aşama 3'te
-"Require status checks to pass" şimdi açılamaz, çünkü seçilecek bir check yok: GitHub listede sadece daha önce
-çalışmış check'leri gösterir. Aşama 3'te GitHub Actions (build + test + SonarCloud) bir kez çalışınca ruleset'e
+"Require status checks to pass" şimdi açılmıyor, çünkü henüz hiç çalışan bir check yok: hiç çalışmamış bir check
+zorunlu yapılırsa sonucu hiç gelmez ve **tüm PR'lar kilitlenir**. Aşama 3'te GitHub Actions (build + test + SonarCloud) bir kez çalışınca ruleset'e
 eklenecek. O zaman bozuk test PR'ı kilitleyecek (videodaki "build kırmızıysa merge yok").
 
 ## Bilerek bozma deneyi: main'e doğrudan push
 Beklenen: push reddedilir, ruleset adı hata mesajında görünür.
 
+Önce `git status` temiz olmalı: son satırdaki `reset --hard` commit edilmemiş değişiklikleri de siler.
+
 ```powershell
+git status                                                   # "nothing to commit, working tree clean" olmalı
 git switch main
 git pull
 git commit --allow-empty -m "deneme: main'e doğrudan push"   # boş commit, dosya değişmez
@@ -65,8 +68,14 @@ git reset --hard origin/main                                 # yerel deneme comm
 <!-- TODO: git push çıktısını buraya yapıştır -->
 ```
 
-**Ek deney (isteğe bağlı): force push.** Bir PR merge edildikten sonra `git push --force origin main` →
-`non_fast_forward` kuralıyla reddedilmeli.
+## Denetçi düzeltmeleri
+`denetci` kritik bulgu bulmadı; ruleset tablosunu API ile karşılaştırıp doğruladı. Düzeltilenler:
+- "Conversation resolution" etkisi abartılmıştı: sadece kod satırı review yorumlarını kilitliyor.
+- Force push ek deneyi kaldırıldı (beklentisi yanlıştı: her push zaten PR kuralına da takılır; kural kapanırsa riskli).
+- Sır istisnası netleşti: push edilmiş sırda önce sır geçersiz kılınır, `main` temizliği ruleset'i geçici kapatmayı
+  gerektirir. Aşama 1 örneği push öncesi olduğu için istisna değil.
+- Küçükler: `reset --hard` öncesi `git status`, `--fixup=<hash>` + `rebase -i --autosquash`, etiketin hangi commit'e
+  atılacağı ve etiketlerin korumasız olduğu, `claude` commit alanı, status checks gerekçesi.
 
 ## Komutlar
 ```powershell
@@ -78,7 +87,7 @@ git fetch origin; git merge origin/main           # güncel main'i dala çek
 
 ## Henüz yok
 - Status checks (Aşama 3, CI ile).
-- `release/x.y` dalları ve `vX.Y.Z` etiketleri: kurallar `git-akisi.md`'de yazılı, kullanımı Aşama 4'te
+- `release/x.y` dalları ve `vX.Y.Z` etiketleri: kurallar [git-akisi.md](git-akisi.md)'de yazılı, kullanımı Aşama 4'te
   (etiket → Acceptance).
 - `CODEOWNERS` ve zorunlu onay: tek kişilik projede anlamsız. Ekip olsaydı açılırdı.
 - İzin verilen merge yöntemi tek yönteme indirilmedi (şimdilik üçü de açık).
