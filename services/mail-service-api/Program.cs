@@ -36,7 +36,8 @@ app.MapPost("/api/mail/reservation-confirmation", async (
         await sender.SendAsync(req, ct);
         return Results.Ok(new { gonderildi = true });
     }
-    catch (Exception ex)
+    // İstemci vazgeçtiyse (reservations-api 3 sn timeout) bu bir mail hatası değil; Error loglama
+    catch (Exception ex) when (!ct.IsCancellationRequested)
     {
         // Ayrıntı sadece logda; istemciye iç hata metni verilmez.
         log.LogError(ex, "Rezervasyon #{Id} maili gönderilemedi", req.ReservationId);
