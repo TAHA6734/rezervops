@@ -1,4 +1,4 @@
-# Aşama 1a: mail-service-api imajı (multi-stage)
+# Aşama 1b: mail-service-api imajı (multi-stage)
 
 # --- 1. AŞAMA: derleme (sadece derlemek için, SDK büyük bir imaj) ---
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
