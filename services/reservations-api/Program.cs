@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ReservationsApi.Data;
 using ReservationsApi.Endpoints;
+using ReservationsApi.Mail;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,6 +11,16 @@ if (string.IsNullOrWhiteSpace(cs))
     throw new InvalidOperationException("ConnectionStrings__Default ortam değişkeni tanımlı değil.");
 
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(cs));
+// Mail servisi adresi sadece ortam değişkeninden: MailService__BaseUrl
+var mailUrl = builder.Configuration["MailService:BaseUrl"];
+if (string.IsNullOrWhiteSpace(mailUrl))
+    throw new InvalidOperationException("MailService__BaseUrl ortam değişkeni tanımlı değil.");
+builder.Services.AddHttpClient<MailServiceClient>(c =>
+{
+    c.BaseAddress = new Uri(mailUrl);
+    c.Timeout = TimeSpan.FromSeconds(3);   // mail yavaşsa rezervasyon yanıtı en fazla 3 sn gecikir
+});
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
