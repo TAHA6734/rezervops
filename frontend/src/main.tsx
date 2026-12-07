@@ -8,6 +8,7 @@ import Home from './pages/Home'
 import HotelDetail from './pages/HotelDetail'
 import ReservationForm from './pages/ReservationForm'
 import Confirmation from './pages/Confirmation'
+import MyReservations from './pages/MyReservations'
 
 const router = createBrowserRouter([
   {
@@ -19,6 +20,7 @@ const router = createBrowserRouter([
       { path: 'oteller/:id', element: <HotelDetail /> },
       { path: 'rezervasyon', element: <ReservationForm /> },
       { path: 'rezervasyon/:id', element: <Confirmation /> },
+      { path: 'rezervasyonlarim', element: <MyReservations /> },
       { path: '*', element: <NotFound /> },
     ],
   },
