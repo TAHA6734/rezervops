@@ -45,3 +45,6 @@ if (app.Environment.IsDevelopment()){
 
 app.MapApi();
 app.Run();
+
+// Integration testlerdeki WebApplicationFactory<Program> için (top-level Program varsayılan olarak internal)
+public partial class Program;

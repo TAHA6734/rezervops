@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/services/" />
+  <Folder Name="/services/mail-service-api/">
+    <Project Path="services/mail-service-api/MailServiceApi.csproj" />
+  </Folder>
+  <Folder Name="/services/reservations-api/">
+    <Project Path="services/reservations-api/ReservationsApi.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MailServiceApi.UnitTests/MailServiceApi.UnitTests.csproj" />
+    <Project Path="tests/ReservationsApi.IntegrationTests/ReservationsApi.IntegrationTests.csproj" />
+    <Project Path="tests/ReservationsApi.UnitTests/ReservationsApi.UnitTests.csproj" />
+  </Folder>
+</Solution>
