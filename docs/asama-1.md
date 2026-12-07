@@ -172,6 +172,25 @@ docker compose pause mail-service-api     # deney 2
 docker compose unpause mail-service-api
 ```
 
+### Hata türleri: iki ayrı davranış (denetçi bulgusundan)
+| Hata türü | Örnek | Davranış | Neden |
+|---|---|---|---|
+| **Yapılandırma hatası** | `MailService__BaseUrl` yok/bozuk, `Smtp__From` bozuk | **Fail-fast: açılışta patla** | Yanlış ayar her istekte tekrar eder; açılışta patlarsa deploy/healthcheck hemen fark eder. Önceki hali: bozuk adres ilk rezervasyonda `UriFormatException` → 500, kayıt yok. |
+| **Çalışma anı arızası** | mail servisi kapalı/yavaş, SMTP düştü | **Yumuşak bağımlılık: log + devam** | Mail isteğe bağlı bir özellik; rezervasyon yine 201, warning rezervasyon id'siyle loglanır. |
+
+### Denetçi düzeltmeleri
+- **409 log gürültüsü:** EF, 23P01 hatasını `catch`'ten *önce* iki kez Error olarak (stack trace ile) loglar:
+  `Database.Command/CommandError` ve `Update/SaveChangesFailed`. Kodda yakalamak engellemez, `appsettings`'te
+  `Warning` seviyesi de yetmez (kayıt zaten Error). `ConfigureWarnings(... LogLevel.Information)` ile iki olay
+  Information'a indirildi. Bedel: ayar global, gerçek DB hataları da EF tarafında Information'a iner; yakalanmayan
+  hatalar ASP.NET tarafında yine Error loglanır. Aşama 6 alarmları "error sayısı"na bağlanırsa 409 alarm üretmez.
+- **Swagger:** handler'lar `IResult` döndürdüğü için OpenAPI kodları çıkaramıyordu (POST 201 yerine 200 görünüyordu).
+  Endpoint'lere `.Produces<T>()` / `.ProducesProblem(...)` eklendi.
+- **404 tutarlılığı:** `GET /api/rooms/{id}` artık boş gövde yerine ProblemDetails döner.
+- **Mail servisi iptal logu:** reservations-api 3 sn'de vazgeçince mail servisi bunu "mail gönderilemedi" diye
+  Error loglamıyor (`when (!ct.IsCancellationRequested)`).
+- **`Smtp__From`** açılışta doğrulanır (fail-fast).
+
 ### Senkron çağrının zayıflığı ve ileride çözüm
 Senkron çağrı (a) yanıta en fazla +3 sn ekler, (b) mail kaybolur (retry ve "gönderilemedi" kaydı yok),
 (c) reservations-api mail servisinin adresine/sürümüne bağlıdır. **Outbox:** rezervasyonla aynı transaction'da
@@ -194,5 +213,7 @@ Alternatif: mesaj kuyruğu (RabbitMQ vb.). Videoda karşılığı olmadığı i�
 - **mail-service-api'de kimlik doğrulama yok (bilinçli kısayol):** sadece compose ağı ve `127.0.0.1:5002`
   koruyor; ağdaki herkes `POST` ile istediği adrese mail attırabilir. Kalıcı çözüm: servisler arası token/mTLS.
 - **SMTP TLS/auth yok (Aşama 6):** `SecureSocketOptions.None`, sadece Mailpit için. Gerçek SMTP'de TLS + kimlik gerekir.
+- Sonraya bırakılanlar (1b denetçisi): e-posta regex'i çok geniş (`"<>` geçer; MimeKit reddederse mail 502 olur),
+  iki serviste ayrı `ReservationMailRequest` kopyası (Aşama 5'te sözleşme testi).
 - 1c: React frontend.
 - Commit'ler `features/uygulama-v01` dalında; push/PR Taha onayı bekliyor.
