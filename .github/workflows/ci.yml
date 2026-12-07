@@ -1,0 +1,97 @@
+# Aşama 3b: CI. Her PR'da ve main'e her push'ta: derle → unit + integration test → coverage eşiği.
+# Ayrıntılı anlatım: docs/asama-3.md ("3b: CI workflow").
+# DİKKAT: job adları (backend, frontend, docker) ruleset'te "required status check" olarak seçili.
+# Bir job'un adını değiştirirsen önce ruleset'i güncelle, yoksa PR'lar eski adı sonsuza dek bekler.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# En az yetki: workflow'un GITHUB_TOKEN'ı repoyu sadece okuyabilir (yazamaz, PR'a yorum atamaz).
+permissions:
+  contents: read
+
+# Aynı PR'a yeni push gelince o PR'ın eski çalışması iptal edilir. main push'ları iptal edilmez:
+# her merge'ün sonucu ayrı ayrı görünsün.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MIN_LINE_COVERAGE: 78  # birleşik satır coverage eşiği (%); 7 Aralık 2026 ölçümü %80,8
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false  # token .git/config'te kalmasın; sonraki adımlar push etmiyor
+
+      # SDK sürümü tek yerde: kökteki global.json
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # İndirilen NuGet paketleri çalışmalar arasında saklanır. Anahtar csproj'lar ve tool manifest'inin
+      # özeti: paket listesi değişince yeni anahtar → yeni cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - run: dotnet tool restore
+      - run: dotnet restore
+      - run: dotnet build -c Release --no-restore
+
+      # Kökten: RezervOps.slnx'teki 3 test projesi (unit + integration). Integration testler
+      # Testcontainers ile runner'daki Docker'da Postgres açar; ek ayar gerekmez.
+      - name: Test (unit + integration) + coverage
+        run: >
+          dotnet test -c Release --no-build
+          --collect:"XPlat Code Coverage"
+          --logger trx
+          --results-directory TestResults
+
+      # Ayrı coverage dosyalarını tek rapora birleştirir. Migrations (EF'in ürettiği kod) ve obj/
+      # (Regex source generator çıktısı) yüzdeyi şişirdiği için hariç.
+      - name: Coverage raporu
+        if: ${{ !cancelled() }}
+        run: >
+          dotnet reportgenerator
+          -reports:"TestResults/*/coverage.cobertura.xml"
+          -targetdir:coverage
+          -reporttypes:"MarkdownSummaryGithub;Cobertura"
+          -assemblyfilters:"+ReservationsApi;+MailServiceApi"
+          -filefilters:"-**/Migrations/**;-**/obj/**"
+
+      - name: Job summary
+        if: ${{ !cancelled() }}
+        run: cat coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      # ReportGenerator'ın kendi eşik parametresi ücretsiz sürümde yok (bilinmeyen parametre deyip exit 0
+      # veriyor), bu yüzden birleşik raporun line-rate değeri burada karşılaştırılır.
+      - name: Coverage eşiği
+        run: |
+          rate=$(grep -o 'line-rate="[0-9.]*"' coverage/Cobertura.xml | head -1 | grep -o '[0-9.]*')
+          pct=$(awk -v r="$rate" 'BEGIN { printf "%.1f", r * 100 }')
+          echo "Birleşik satır coverage: %$pct, eşik: %$MIN_LINE_COVERAGE" | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! awk -v r="$rate" -v m="$MIN_LINE_COVERAGE" 'BEGIN { exit !(r * 100 >= m) }'; then
+            echo "::error::Coverage %$pct, eşik %$MIN_LINE_COVERAGE altında"
+            exit 1
+          fi
+
+      # Test sonuçları (.trx) ve coverage raporu indirilebilir dosya olarak saklanır; test kırmızıyken de.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: backend-test-sonuclari
+          path: |
+            TestResults/**/*.trx
+            coverage/
+          retention-days: 14
