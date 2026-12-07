@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #16243a;
+  --color-cini: #1d4e89;
+  --color-turkuaz: #2b8c88;
+  --color-nar: #b23a48;
+  --color-kirec: #f7f8f5;
+  --color-kum: #e6dfd0;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  body { @apply bg-kirec text-ink font-sans antialiased; }
+  h1, h2, h3 { @apply font-serif; }
+  a, button, input, select { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cini; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
