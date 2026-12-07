@@ -16,8 +16,10 @@ CI'ın "kırmızı/yeşil" kararı testlerden gelir. Önce test olmalı, sonra o
   edilemiyordu. `services/reservations-api/Endpoints/ReservationRules.cs`'e taşındı (`Validate`, `NormalizeEmail`,
   `ToMailRequest`). Davranış ve HTTP kodları aynı; integration testler bunu doğruluyor.
   `Program.cs` sonuna `public partial class Program;` eklendi (testteki `WebApplicationFactory<Program>` için).
-- Paket sürümleri tam sabit (`Version="4.0.4"`, `"vitest": "5.1.2"`; `^` ya da `*` yok). Aynı commit her makinede
-  aynı paketlerle test edilir.
+- **Yeni eklenen** test paketleri tam sabit (`Version="4.0.4"`, `"vitest": "5.1.2"`; `^` ya da `*` yok). Frontend'in
+  eski paketleri (`react`, `vite`...) `package.json`'da hâlâ `^` ile yazılı; onları sadece `package-lock.json` sabitliyor.
+  Bu yüzden `npm ci` (lock dosyasına birebir uyar) kullanılmalı; lock'u yenileyen bir `npm install` sürümleri
+  fark ettirmeden yükseltebilir.
 
 ### Test piramidi
 ```text
