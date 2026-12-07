@@ -149,8 +149,8 @@ public class ReservationApiTests(ApiFixture fx) : IAsyncLifetime
         var got = await _http.GetFromJsonAsync<ReservationDto>(created.Headers.Location);
         // Postgres timestamp mikrosaniye saklar, .NET 100 ns: POST yanıtındaki CreatedAt GET'tekinden <1 µs farklı olabilir
         Assert.Equal(body with { CreatedAt = got!.CreatedAt }, got);
-        Assert.True((body.CreatedAt - got.CreatedAt).Duration() < TimeSpan.FromMilliseconds(1));
-        Assert.Equal("misafir@example.com", got!.Email);   // normalize edilerek kaydedildi
+        Assert.True((body.CreatedAt - got.CreatedAt).Duration() < TimeSpan.FromMicroseconds(1));
+        Assert.Equal("misafir@example.com", got.Email);   // normalize edilerek kaydedildi
 
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/reservations/99999")).StatusCode);
     }
