@@ -182,8 +182,10 @@ uygulama hiç açılmazdı; açılsa bile 409 testi kısıt olmadığı için k�
 ### Ne yaptık
 - `.github/workflows/ci.yml`: her PR'da (hedef `main`) ve `main`'e her push'ta 3 job çalışır: `backend`, `frontend`, `docker`.
 - `global.json` (kök): .NET SDK sürümü `10.0.401` tek yerde yazılı. CI (`setup-dotnet` → `global-json-file`) ve yerel
-  makine aynı dosyayı okur. `rollForward: latestPatch`: yerelde daha yeni yama (ör. 10.0.402) kuruluysa o da kabul edilir;
-  CI tam `10.0.401` kurar.
+  makine aynı dosyayı okur. `rollForward: latestPatch`: hem yerelde hem CI'da **10.0.4xx bandındaki en yeni yama** seçilir
+  (ör. runner'da 10.0.403 kuruluysa o kullanılır; 10.0.401'den eskisi ve 10.0.5xx kabul edilmez).
+  Tradeoff: `latestPatch` güvenlik yamalarını kendiliğinden alır ama derleyici çalışmadan çalışmaya yama düzeyinde
+  değişebilir; `disable` birebir aynı SDK'yı garanti eder ama o yama makinede yoksa build durur ve her yamada `global.json` elle güncellenir.
 - `dotnet-tools.json` (kök, 1a'dan beri `dotnet-ef` burada): ReportGenerator `5.6.3` eklendi. `dotnet tool restore` ile kurulur.
 - `.gitignore`: `/coverage/` (birleşik rapor çıktısı).
 
@@ -251,8 +253,9 @@ edilebilsin diye). Biz push etmiyoruz; token diskte kalmasın.
 
 **`needs: [backend, frontend]`** (docker job'u): bu job, ikisi de başarılı bitince başlar. Biri kırmızıysa docker job'u hiç
 çalışmaz ("skipped"). Bedeli: toplam süre uzar (önce testler, sonra imajlar). Kazancı: kırık kodun imajı için dakika harcanmaz.
-"skipped" job'un PR'da ve ruleset'te nasıl göründüğü 1. bozma deneyinde gözlenecek (aşağıda). Kilit `backend` zorunlu
-check olduğu için her durumda korunuyor.
+"skipped" job'un PR'da ve ruleset'te nasıl göründüğü 1. bozma deneyinde gözlenecek (aşağıda). Kilit, kırmızı olan job'un
+kendisinden gelir: `backend` kırılırsa `backend`, `frontend` kırılırsa `frontend` zorunlu check olarak merge'ü engeller.
+`docker`'ın "skipped" hâlinin kilide katkısı deneyde görülecek.
 
 **SHA sabitleme**: `uses: actions/checkout@3d3c42e...b1 # v7.0.1`. `@v7` gibi bir etiket (tag) **taşınabilir**: action'ın
 sahibi (ya da hesabını ele geçiren biri) etiketi başka bir commit'e çevirebilir; bir sonraki çalışmada o kod bizim
@@ -361,4 +364,6 @@ PR açılıp ilk çalışma bitince doldurulacak: job süreleri, job summary ekr
 ### Henüz yok (3b)
 - Dependabot (pinlenmiş SHA'ları güncel tutan PR'lar açar): ayrı karar.
 - NuGet `packages.lock.json` (paketlerin alt bağımlılıklarını da sabitler).
+- Dockerfile'lardaki `mcr.microsoft.com/dotnet/sdk:10.0` ve `aspnet:10.0-alpine` kayan etiket: imajdaki SDK `global.json`
+  ile aynı olmayabilir, yarın başka sürüm gelebilir. Aşama 3d'de (GHCR) sürüm ya da digest ile sabitlenecek.
 - SonarCloud, GHCR push.
