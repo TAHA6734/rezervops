@@ -44,10 +44,15 @@ docs/                     asama-N.md notları + ekran görüntüleri
   - `denetci`: PR açmadan önce değişiklikleri incele (Git akışındaki "review")
 
 ## Git kuralları
+Ayrıntılar (dal isimleri, commit biçimi, PR akışı, main'i dala çekme, SemVer, geçmiş düzeltme):
+`docs/git-akisi.md`. `main` ruleset ile korunuyor: `docs/asama-2.md`.
 - `main`'e doğrudan commit yok. Her iş `features/<kisa-ad>` dalında.
-- Küçük ve anlamlı commit'ler, Türkçe mesaj (ör. "reservations-api: rezervasyon iptal endpoint'i").
+- Commit mesajı `alan: ne yapıldı`, Türkçe, kısa; commit'ler küçük ve anlamlı.
+- Push edilmiş geçmiş yeniden yazılmaz (force push yok); düzeltme yeni commit ile.
+  Tek istisna push edilmiş sır/kişi verisi (önce sırrı geçersiz kıl; ayrıntı `docs/git-akisi.md`).
 - Push ve PR, Taha onaylamadan yapılmaz.
-- PR açmadan önce `denetci` çalıştırılır ve bulguları Taha'ya gösterilir.
+- PR açmadan önce `denetci` çalıştırılır, bulguları Taha'ya gösterilir ve PR şablonundaki
+  "Denetçi bulguları" başlığına yazılır.
 
 ## Aşama haritası
 0 Hazırlık · 1 Uygulama v0.1 + docker compose (Dev) · 2 Git düzeni ·
