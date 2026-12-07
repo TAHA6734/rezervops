@@ -1,4 +1,4 @@
-# Aşama 1a: Dev ortamı. Tek komut: docker compose up --build
+# Aşama 1a/1b: Dev ortamı. Tek komut: docker compose up --build
 # Değerler .env dosyasından gelir (.env.example'dan kopyala).
 
 services:
@@ -26,6 +26,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       # Host adı "postgres" = servis adı; compose ağında DNS ile çözülür
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      # Servis adı = DNS adı; 8080 konteynerin iç portu (host portu 5002 burada geçerli DEĞİL)
+      MailService__BaseUrl: "http://mail-service-api:8080"
     ports:
       - "127.0.0.1:${RESERVATIONS_API_HOST_PORT:-5001}:8080"   # sadece bu makineden erişilir
     depends_on:
@@ -38,6 +40,39 @@ services:
       timeout: 3s
       retries: 5
       start_period: 15s                       # migration süresi için tolerans
+    restart: unless-stopped
+    # NOT: mail-service-api'ye depends_on YOK (bilerek). Mail yumuşak bağımlılık:
+    # service_healthy yazsaydık mail/Mailpit bozukken rezervasyon API'si hiç ayağa kalkmazdı.
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1            # sahte SMTP sunucusu + web arayüzü (sadece Dev/Test)
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}:8025"   # web arayüzü; SMTP portu (1025) bilerek YAYINLANMAZ
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  mail-service-api:
+    build: ./services/mail-service-api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Smtp__Host: mailpit                     # compose ağında servis adı; 1025 sadece ağ içinde erişilir
+      Smtp__Port: "1025"
+      Smtp__From: "Rezervops <noreply@rezervops.local>"
+    ports:
+      - "127.0.0.1:${MAIL_SERVICE_HOST_PORT:-5002}:8080"
+    depends_on:
+      mailpit:
+        condition: service_healthy            # bu servis Mailpit'siz işe yaramaz: sert bağ doğru
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
 volumes:
