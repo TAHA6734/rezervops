@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -8,11 +7,8 @@ using ReservationsApi.Models;
 
 namespace ReservationsApi.Endpoints;
 
-public static partial class ApiEndpoints
+public static class ApiEndpoints
 {
-    [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
-    private static partial Regex EmailRegex();
-
     public static void MapApi(this WebApplication app)
     {
         app.MapGet("/health", () => Results.Text("Healthy")).WithSummary("Sağlık kontrolü");
@@ -57,11 +53,8 @@ public static partial class ApiEndpoints
         {
             // shortcut: Türkiye saati sabit UTC+3 varsayıldı, çok bölgeli kullanımda saat dilimi ayarı gerekir
             var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3));
-            var email = (req.Email ?? "").Trim().ToLowerInvariant();
-            if (string.IsNullOrWhiteSpace(req.GuestName)) return Problem(400, "Misafir adı boş olamaz.");
-            if (!EmailRegex().IsMatch(email)) return Problem(400, "Geçerli bir e-posta adresi girin.");
-            if (req.CheckOut <= req.CheckIn) return Problem(400, "Çıkış tarihi giriş tarihinden sonra olmalıdır.");
-            if (req.CheckIn < today) return Problem(400, "Giriş tarihi bugünden önce olamaz.");
+            if (ReservationRules.Validate(req, today) is { } error) return Problem(400, error);
+            var email = ReservationRules.NormalizeEmail(req.Email);
             var room = await db.Rooms.Include(r => r.Hotel).FirstOrDefaultAsync(r => r.Id == req.RoomId);
             if (room is null) return Problem(404, "Oda bulunamadı.");
 
@@ -78,10 +71,7 @@ public static partial class ApiEndpoints
                 return Problem(409, "Bu oda seçilen tarihlerde zaten rezerve edilmiş.");
             }
             // Kayıt başarılı: şimdi mail. Hata olsa da (servis kapalı/yavaş) rezervasyon geçerli, yine 201.
-            var nights = res.CheckOut.DayNumber - res.CheckIn.DayNumber;
-            await mail.SendConfirmationAsync(new ReservationMailRequest(
-                res.Id, res.GuestName, res.Email, room.Hotel!.Name, room.Name,
-                res.CheckIn, res.CheckOut, nights, nights * room.PricePerNight));
+            await mail.SendConfirmationAsync(ReservationRules.ToMailRequest(res, room));
             return Results.Created($"/api/reservations/{res.Id}", ReservationDto.From(res));
         }).WithSummary("Rezervasyon oluştur; çakışma varsa 409")
         .Produces<ReservationDto>(201).ProducesProblem(400).ProducesProblem(404).ProducesProblem(409);
