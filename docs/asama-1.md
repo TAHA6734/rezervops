@@ -204,8 +204,9 @@ Alternatif: mesaj kuyruğu (RabbitMQ vb.). Videoda karşılığı olmadığı i�
   `Intl` ile tr-TR biçiminde. Sayfalar: arama (`/`), otel detayı (`/oteller/:id`), rezervasyon formu
   (`/rezervasyon`, gece sayısı ve toplam canlı hesaplanır), onay (`/rezervasyon/:id`), Rezervasyonlarım
   (`/rezervasyonlarim`, iptal öncesi onay sorar).
-- Tüm API çağrıları tek modülde (`src/api.ts`) ve **sadece göreli yol** (`/api/...`) kullanıyor. Ağ hatası,
-  502/503/504 veya JSON olmayan yanıt "Sunucuya şu an ulaşılamıyor" mesajına çevriliyor: beyaz ekran yok.
+- Tüm API çağrıları tek modülde (`src/api.ts`) ve **sadece göreli yol** (`/api/...`) kullanıyor. Ağ hatası
+  ve 502/503/504 "Sunucuya şu an ulaşılamıyor" mesajına çevriliyor: beyaz ekran yok. Diğer hatalarda gerçek status
+  korunuyor (ör. `/rezervasyon/abc` → API'nin gövdesiz 404'ü → "Rezervasyon bulunamadı"; denetçi bulgusu).
 - Form hataları: 400 → mesaj ilgili alanın altına, 409 → "Bu oda seçilen tarihlerde dolu", 404 → "Oda bulunamadı".
 - Geliştirme için `vite.config.ts` içinde `/api` → `http://localhost:5001` proxy'si var (`npm run dev` + hot reload).
 - Tasarım İznik çinisi temalı: çini mavisi, turkuaz, nar kırmızısı ve ana sayfada 8 köşeli yıldız deseni.

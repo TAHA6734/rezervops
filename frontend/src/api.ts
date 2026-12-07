@@ -47,18 +47,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(0, UNREACHABLE) // ağ hatası (TypeError)
   }
   if (!res.ok) {
+    // Sadece ağ geçidi hataları "ulaşılamıyor": API kapalıyken nginx 502 döner.
+    if ([502, 503, 504].includes(res.status)) throw new ApiError(0, UNREACHABLE)
+    // Diğerlerinde gerçek status korunur. Route eşleşmezse API gövdesiz 404, bağlama hatasında düz metin 400 döner.
     const type = res.headers.get('content-type') ?? ''
-    // API kapalıyken nginx 502 HTML döner: bunu "ulaşılamıyor" say.
-    if ([502, 503, 504].includes(res.status) || !type.includes('json')) {
-      throw new ApiError(0, UNREACHABLE)
-    }
-    let detail = ''
-    try {
-      detail = (await res.json())?.detail ?? ''
-    } catch {
-      /* gövde okunamadı: genel mesaj */
-    }
-    throw new ApiError(res.status, detail || 'İşlem tamamlanamadı.')
+    const detail = type.includes('json') ? ((await res.json().catch(() => null))?.detail ?? '') : ''
+    throw new ApiError(res.status, detail || (res.status === 404 ? 'Bulunamadı.' : 'İşlem tamamlanamadı.'))
   }
   return res.json() as Promise<T>
 }
