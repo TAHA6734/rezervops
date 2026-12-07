@@ -19,11 +19,12 @@ builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(cs)
         (CoreEventId.SaveChangesFailed, LogLevel.Information))));
 // Mail servisi adresi sadece ortam değişkeninden: MailService__BaseUrl
 var mailUrl = builder.Configuration["MailService:BaseUrl"];
-if (string.IsNullOrWhiteSpace(mailUrl))
-    throw new InvalidOperationException("MailService__BaseUrl ortam değişkeni tanımlı değil.");
+// Yapılandırma hatası → fail-fast (açılışta patla). Bozuk adres ilk rezervasyonda 500 üretmesin.
+if (!Uri.TryCreate(mailUrl, UriKind.Absolute, out var mailUri))
+    throw new InvalidOperationException("MailService__BaseUrl tanımlı değil veya geçerli bir mutlak URL değil (örn. http://mail-service-api:8080).");
 builder.Services.AddHttpClient<MailServiceClient>(c =>
 {
-    c.BaseAddress = new Uri(mailUrl);
+    c.BaseAddress = mailUri;
     c.Timeout = TimeSpan.FromSeconds(3);   // mail yavaşsa rezervasyon yanıtı en fazla 3 sn gecikir
 });
 
