@@ -1,0 +1,44 @@
+# Aşama 1a: Dev ortamı. Tek komut: docker compose up --build
+# Değerler .env dosyasından gelir (.env.example'dan kopyala).
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?.env dosyasında POSTGRES_USER tanımlı değil}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlı değil}
+      POSTGRES_DB: ${POSTGRES_DB:?.env dosyasında POSTGRES_DB tanımlı değil}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"   # host:konteyner; sadece bu makineden erişilir
+    volumes:
+      - pgdata:/var/lib/postgresql/data       # veri konteyner silinse de kalır
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  reservations-api:
+    build: ./services/reservations-api       # Dockerfile'ın olduğu klasör
+    environment:
+      # DTAP'in "D"si: bu compose Dev ortamı. Belirtilmezse .NET varsayılanı Production olur.
+      ASPNETCORE_ENVIRONMENT: Development
+      # Host adı "postgres" = servis adı; compose ağında DNS ile çözülür
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+    ports:
+      - "127.0.0.1:${RESERVATIONS_API_HOST_PORT:-5001}:8080"   # sadece bu makineden erişilir
+    depends_on:
+      postgres:
+        condition: service_healthy            # sadece "başladı" değil, "hazır" olunca başla
+    healthcheck:
+      # alpine'da curl yok, busybox wget var
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s                       # migration süresi için tolerans
+    restart: unless-stopped
+
+volumes:
+  pgdata:
