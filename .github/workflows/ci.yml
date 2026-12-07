@@ -27,6 +27,7 @@ env:
 jobs:
   backend:
     name: backend
+    timeout-minutes: 15  # takılırsa varsayılan 360 dk beklemesin
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,6 +112,7 @@ jobs:
 
   frontend:
     name: frontend
+    timeout-minutes: 10  # takılırsa varsayılan 360 dk beklemesin
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -136,6 +138,7 @@ jobs:
   # needs: testler kırmızıysa imaj derlemeye dakika harcanmaz; bu job "skipped" olur.
   docker:
     name: docker
+    timeout-minutes: 15  # takılırsa varsayılan 360 dk beklemesin
     needs: [backend, frontend]
     runs-on: ubuntu-latest
     steps:
