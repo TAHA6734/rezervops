@@ -77,7 +77,7 @@ export default function Confirmation() {
       </dl>
       {!cancelled && (
         <p className="mt-4 flex items-center gap-2 text-sm text-ink/70">
-          <CheckIcon width={16} height={16} className="text-turkuaz" /> Onay maili {r.email} adresine gönderildi.
+          <CheckIcon width={16} height={16} className="text-turkuaz" /> Onay maili {r.email} adresine gönderilecek.
         </p>
       )}
       <div className="mt-6 flex gap-6 text-sm font-medium">
