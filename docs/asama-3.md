@@ -1,7 +1,7 @@
 # Aşama 3: CI (testler, Actions, SonarCloud, GHCR)
 
 Videodaki karşılığı: "kod her push'ta otomatik derlenir ve test edilir; test kırmızıysa merge yok".
-Bu aşama iki parça: **3a testler** (bu belge), **3b CI workflow** (GitHub Actions, sonra eklenecek).
+Bu belgede iki parça var: **3a testler**, **3b CI workflow** (GitHub Actions). SonarCloud ve GHCR sonraki parçalarda.
 CI'ın "kırmızı/yeşil" kararı testlerden gelir. Önce test olmalı, sonra onları otomatik çalıştıran makine.
 
 ## 3a: Testler
@@ -128,7 +128,7 @@ Süreler her çalıştırmada değişir (soğuk başlangıç, derleme önbelleğ
   (migration kodu da sayılıyor, yüzdeyi biraz şişirir).
 - MailServiceApi %49,5: `MailSender` (gerçek SMTP) ve `Program.cs` endpoint'i test edilmiyor. Mailpit'e karşı
   integration testi ileride eklenebilir.
-- Coverage eşiği yok. 3b'de CI'da konacak.
+- Bu tablodaki yüzdeler proje başına ve üretilmiş kod dahil. CI'daki eşik birleşik ve üretilmiş kod hariç ölçülüyor (3b).
 
 ### Testlerin yakaladığı / öğrettiği
 - **`CreatedAt` hassasiyeti:** POST yanıtındaki `CreatedAt` .NET'in 100 ns hassasiyetinde, Postgres mikrosaniye saklıyor.
@@ -169,11 +169,180 @@ büyük olasılıkla **yeşil** geçer, hata canlıya giderdi. (Ayrıca `Migrate
 uygulama hiç açılmazdı; açılsa bile 409 testi kısıt olmadığı için kırmızı olurdu.) Ayrı bir InMemory projesi kurulmadı.
 
 ### Henüz yok
-- CI workflow (GitHub Actions), coverage eşiği, ruleset'te zorunlu status check: **3b**.
-- SonarCloud, GHCR imajları: 3b ve sonrası.
-- Frontend coverage (`@vitest/coverage-v8`): gerekirse 3b.
+- SonarCloud, GHCR imajları: Aşama 3'ün sonraki parçaları.
+- Frontend coverage (`@vitest/coverage-v8`).
 - MailSender'ın gerçek SMTP (Mailpit) integration testi.
 - E2E (Playwright) ve yük testi (k6): Aşama 5.
 - `CreatedAt` POST ve GET'te farklı hassasiyette dönüyor: POST yanıtı .NET'teki değeri (100 ns) döndürüyor, GET
   Postgres'ten okunan değeri (µs). Fark < 1 µs, istemciyi bozmuyor; test bu farkı tolere ediyor. Düzeltmek için kayıttan
   önce değer µs'ye yuvarlanabilir (`CreatedAt` atanırken).
+
+## 3b: CI workflow (GitHub Actions)
+
+### Ne yaptık
+- `.github/workflows/ci.yml`: her PR'da (hedef `main`) ve `main`'e her push'ta 3 job çalışır: `backend`, `frontend`, `docker`.
+- `global.json` (kök): .NET SDK sürümü `10.0.401` tek yerde yazılı. CI (`setup-dotnet` → `global-json-file`) ve yerel
+  makine aynı dosyayı okur. `rollForward: latestPatch`: yerelde daha yeni yama (ör. 10.0.402) kuruluysa o da kabul edilir;
+  CI tam `10.0.401` kurar.
+- `dotnet-tools.json` (kök, 1a'dan beri `dotnet-ef` burada): ReportGenerator `5.6.3` eklendi. `dotnet tool restore` ile kurulur.
+- `.gitignore`: `/coverage/` (birleşik rapor çıktısı).
+
+### Videodaki adımlarla eşleme
+| Video | ci.yml'de |
+|---|---|
+| Build server | GitHub'ın verdiği geçici sanal makine (`runs-on: ubuntu-latest`). Her çalışmada sıfırdan açılır, işi bitince silinir. |
+| Build | `dotnet build`, `npm run build`, `docker build` (3 imaj) |
+| Unit test | `dotnet test` içindeki `ReservationsApi.UnitTests` + `MailServiceApi.UnitTests`; `npm test` (Vitest) |
+| Integration test | `dotnet test` içindeki `ReservationsApi.IntegrationTests` (runner'ın Docker'ında gerçek Postgres) |
+| Coverage | coverlet ölçer → ReportGenerator birleştirir → eşik adımı %78 altıysa kırmızı → tablo job summary'de |
+| "Kırmızıysa merge yok" | Ruleset'te `backend`, `frontend`, `docker` zorunlu status check (aşağıda) |
+
+### ci.yml blok blok
+**`name: CI`**: Actions sekmesinde görünen workflow adı.
+
+**`on`**: ne zaman çalışacağı. `pull_request: branches: [main]` = hedefi `main` olan bir PR açılınca ya da o PR'ın dalına
+push gelince. `push: branches: [main]` = merge sonrası `main`'in kendisi de test edilir (iki PR ayrı ayrı yeşil olup birlikte
+bozuk olabilir; bunu `main`'deki çalışma yakalar).
+
+**`permissions: contents: read`**: her çalışmaya GitHub otomatik bir token (`GITHUB_TOKEN`) verir. Varsayılan yetkisi
+repo ayarına göre yazma da içerebilir. Burada sadece okuma: bir adım ele geçirilse bile repoya push edemez, release silemez,
+PR'a yorum atamaz. "En az yetki" ilkesi. Artifact yükleme ve job summary ek yetki istemez.
+
+**`concurrency`**: aynı `group` adına sahip çalışmalardan aynı anda biri çalışır. Grup = PR numarası (PR'da) ya da dal
+(push'ta). `cancel-in-progress` sadece PR'da `true`: PR'a art arda 3 push atınca ilk ikisi iptal edilir, dakika boşa gitmez.
+`main` push'larında `false`: her merge'ün sonucunu ayrı görmek istiyoruz.
+
+**`env: MIN_LINE_COVERAGE: 78`**: eşik tek yerde. Tüm job'lar bu değişkeni görür.
+
+**`jobs`**: birbirinden bağımsız iş grupları. Her job **ayrı, temiz bir makinede** çalışır (dosya paylaşmazlar).
+Varsayılan olarak **paralel** çalışırlar: `backend` ve `frontend` aynı anda başlar.
+
+**`name:`** (job içinde): PR'daki check adı ve ruleset'te seçilen ad. Bkz. "Job adları sabit".
+
+**`runs-on: ubuntu-latest`**: hangi makinede. Ubuntu runner'da Docker kurulu gelir; Testcontainers onu kullanır.
+Public repoda GitHub'ın makineleri ücretsiz.
+
+**`steps`**: job içindeki adımlar, **sırayla** çalışır. Biri başarısız olursa sonrakiler atlanır (`if:` ile değiştirilmedikçe).
+
+**`uses` ve `run`**:
+- `uses:` başkasının yazdığı hazır bir **action**'ı çalıştırır (ör. `actions/checkout` repoyu makineye indirir,
+  `actions/setup-dotnet` SDK kurar). `with:` ona parametre verir.
+- `run:` kabuk komutu (Ubuntu'da bash). `dotnet test`, `npm ci` gibi bizim yazdığımız komutlar.
+- Kural: işi bir komutla yapabiliyorsan `run`; kurulum ve cache gibi tekrar eden altyapı işi için `uses`. Docker job'unda
+  hazır action yerine düz `docker build` kullandık: bir bağımlılık daha az.
+
+**`actions/checkout` + `persist-credentials: false`**: checkout normalde token'ı `.git/config`'e yazar (sonra push
+edilebilsin diye). Biz push etmiyoruz; token diskte kalmasın.
+
+**`cache`**: her çalışma temiz makinede başladığı için paketler her seferinde internetten inerdi.
+- Backend: `actions/cache`, `~/.nuget/packages` klasörünü saklar. Anahtar: `nuget-Linux-<tüm csproj'lar ve
+  dotnet-tools.json'ın özeti>`. Paket listesi değişmedikçe anahtar aynı → cache'ten gelir. Değişince yeni anahtar;
+  `restore-keys` en yakın eski cache'i başlangıç olarak alır, sadece eksikler iner. (`setup-dotnet`'in kendi `cache:`
+  seçeneği `packages.lock.json` istiyor; repoda yok.)
+- Frontend: `setup-node`'un `cache: npm` seçeneği aynı işi `~/.npm` için yapar, anahtar `package-lock.json`.
+- Cache sadece hız içindir. Silinse sonuç değişmez, sadece yavaşlar.
+
+**`if: ${{ !cancelled() }}`**: rapor, summary ve artifact adımları **test kırmızı olsa da** çalışır (asıl o zaman lazım).
+Çalışma iptal edildiyse çalışmaz. Eşik adımında `if` yok: testler kırmızıysa eşiğe bakmanın anlamı yok.
+
+**`needs: [backend, frontend]`** (docker job'u): bu job, ikisi de başarılı bitince başlar. Biri kırmızıysa docker job'u hiç
+çalışmaz ("skipped"). Bedeli: toplam süre uzar (önce testler, sonra imajlar). Kazancı: kırık kodun imajı için dakika harcanmaz.
+"skipped" job'un PR'da ve ruleset'te nasıl göründüğü 1. bozma deneyinde gözlenecek (aşağıda). Kilit `backend` zorunlu
+check olduğu için her durumda korunuyor.
+
+**SHA sabitleme**: `uses: actions/checkout@3d3c42e...b1 # v7.0.1`. `@v7` gibi bir etiket (tag) **taşınabilir**: action'ın
+sahibi (ya da hesabını ele geçiren biri) etiketi başka bir commit'e çevirebilir; bir sonraki çalışmada o kod bizim
+makinemizde, token'ımızla çalışır. 2025'te `tj-actions/changed-files` olayında tam olarak bu oldu: etiketler sırları log'a
+yazan bir commit'e çevrildi. Commit SHA'sı ise içeriğin özetidir, değiştirilemez. Yorumdaki sürüm adı insan okusun diye.
+Bedeli: güncellemeyi elle yapmak gerekir (yeni sürümün SHA'sı: `gh api repos/actions/checkout/commits/v7.0.1 --jq .sha`).
+Bu repoda sadece `actions/*` (GitHub'ın kendi) action'ları var; ilke onlara da uygulandı.
+
+### backend job adımları
+1. checkout → setup-dotnet (`global.json`) → NuGet cache
+2. `dotnet tool restore` (ReportGenerator), `dotnet restore`, `dotnet build -c Release --no-restore`
+3. `dotnet test -c Release --no-build --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults`:
+   kökten 3 proje. Her proje kendi `TestResults/<guid>/coverage.cobertura.xml` dosyasını ve bir `.trx` (test sonucu) yazar.
+4. **Coverage raporu**: ReportGenerator 3 dosyayı birleştirir. Aynı satırı hem unit hem integration kapsıyorsa bir kez sayılır.
+   - `-reports:"TestResults/*/coverage.cobertura.xml"`: tek seviye. `--logger trx` coverage dosyasının bir kopyasını
+     `TestResults/<ad>/In/<makine>/` altına da koyuyor; `**` deseni aynı dosyayı iki kez okurdu.
+   - `-assemblyfilters:"+ReservationsApi;+MailServiceApi"`: sadece uygulama kodu; test projelerinin kendisi sayılmaz.
+   - `-filefilters:"-**/Migrations/**;-**/obj/**"`: EF migration'ları ve `obj/` altındaki üretilmiş kod (Regex source
+     generator, 139 satır) hariç. Bizim yazmadığımız kod yüzdeyi şişirir.
+5. **Job summary**: `coverage/SummaryGithub.md`, çalışmanın özet sayfasına tablo olarak eklenir.
+6. **Coverage eşiği**: birleşik raporun `line-rate` değeri `MIN_LINE_COVERAGE` ile karşılaştırılır; altındaysa `exit 1` → job kırmızı.
+7. **Artifact**: `.trx` dosyaları + `coverage/` klasörü, çalışma sayfasından zip olarak indirilebilir (14 gün saklanır).
+
+### Coverage eşiği: neden %78, neden kendi adımımız
+Ölçüm (7 Aralık 2026, yerelde, CI ile aynı komutlar):
+| | Satır coverage |
+|---|---|
+| ReservationsApi | %95,7 |
+| MailServiceApi | %48,4 |
+| **Birleşik** | **%80,8** (313 satırın 253'ü) |
+
+Migrations ve `obj/` dahil edilseydi %84,5 (452 satır) çıkıyordu. Eşik %78: bugünün 2,8 puan altı. Küçük refactor
+CI'ı kırmaz; integration projesinin düşmesi ya da testsiz büyük kod eklenmesi yakalanır. Eşik yükseltilebilir, düşürülmemeli.
+
+**ReportGenerator'ın eşik parametresi işe yaramadı:** `-minimumCoverageThresholds:lineCoverage=99` denendi. Çıktı
+`Unknown command line parameter 'minimumCoverageThresholds'` ve **exit 0** (ücretsiz sürümde yok). CI'da bu, eşik %99 olsa
+bile yeşil demekti. Bu yüzden eşiği 5 satırlık bash adımı kontrol ediyor ve yerelde iki yönde denendi: eşik 78 → exit 0,
+eşik 99 → exit 1. Ders: "kırmızı olması gereken kontrol" kırmızıyı gerçekten verebiliyor mu, mutlaka denenir.
+
+### Job adları sabit (önemli)
+Ruleset'teki "required status check", check'i **adıyla** (`backend`, `frontend`, `docker`) bekler. Bir job'un `name:`'i
+değişirse:
+- Eski ad bir daha raporlanmaz; ruleset onu "Expected — Waiting for status to be reported" diye **sonsuza dek bekler**.
+  Tüm PR'ların merge düğmesi kilitlenir.
+- Yeni ad zorunlu değildir; kırmızı olsa da merge'ü engellemez.
+Ad değişecekse sıra: önce ruleset'e yeni adı ekle, değişikliği merge et, sonra eski adı ruleset'ten çıkar.
+(Job anahtarı `backend:` ile `name: backend` aynı tutuldu; ikisi de ci.yml'nin başındaki uyarıda.)
+
+### Ruleset'e status check ekleme (ilk yeşil çalışmadan SONRA)
+GitHub "Add checks" listesini repoda son zamanlarda raporlanmış check'lerden doldurur. Workflow hiç çalışmadan `backend`
+listede çıkmaz. Bu yüzden sıra: PR aç → CI bir kez yeşil biter → ruleset'i düzenle.
+1. Repo → **Settings** → **Rules** → **Rulesets** → `main` kuralını aç.
+2. **Require status checks to pass** kutusunu işaretle.
+3. **Add checks** → arama kutusuna `backend` yaz, **GitHub Actions** kaynaklı olanı seç. Aynısını `frontend` ve `docker` için yap.
+4. **Require branches to be up to date before merging**: kapalı bırak. Açıkken her merge'den sonra açık tüm PR'lar
+   `main`'i çekip CI'ı yeniden koşmak zorunda kalır; tek kişilik repoda maliyeti faydasından büyük. `main`'e push'ta CI
+   zaten tekrar çalışıyor.
+5. **Save changes**. PR sayfasında check'lerin yanında "Required" yazısı görünmeli.
+
+### Komutlar (yerelde CI'ın aynısı)
+```powershell
+dotnet tool restore
+dotnet test -c Release --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults
+dotnet reportgenerator -reports:"TestResults/*/coverage.cobertura.xml" -targetdir:coverage `
+  -reporttypes:"MarkdownSummaryGithub;Cobertura" -assemblyfilters:"+ReservationsApi;+MailServiceApi" `
+  -filefilters:"-**/Migrations/**;-**/obj/**"
+Get-Content coverage/SummaryGithub.md            # birleşik tablo
+Remove-Item -Recurse TestResults, coverage       # sonraki ölçüm eski dosyaları karıştırmasın
+```
+
+### Bilerek bozma deneyleri (features/ci merge edilip check'ler ruleset'e eklendikten sonra)
+Deneyler `main`'e karışmasın diye ortak akış:
+```powershell
+git switch main; if ($?) { git pull }; if ($?) { git switch -c deney/<ad> }
+# ... bozan değişiklik, commit ...
+git push -u origin deney/<ad>
+gh pr create --draft --base main --title "DENEY: <ad> (merge edilmeyecek)" --body "Bozma deneyi, merge edilmeyecek."
+# CI kırmızı + merge düğmesi kilitli → ekran görüntüsü
+gh pr close <no> --delete-branch                 # merge etmeden kapat, uzaktaki dalı sil
+git switch main; git branch -D deney/<ad>        # yerel dalı sil (-D: merge edilmemiş dal)
+```
+`deney/` öneki dalın iş değil deney olduğunu gösterir ([git-akisi.md](git-akisi.md)). Draft PR yanlışlıkla merge edilemez.
+
+1. **`deney/kirik-test`**: `tests/ReservationsApi.UnitTests`'te `ToMailRequest_gece_ve_tutar` beklenen tutarını 1 artır.
+   Beklenen: `backend` kırmızı, log'da ve `.trx` artifact'ında testin adı; merge düğmesi kilitli.
+   Gözlenecek: `docker` job'u (needs yüzünden çalışmaz) PR'da ve ruleset açısından nasıl görünüyor. Gerçek sonuç buraya yazılacak.
+2. **`deney/coverage-dusuk`**: `RezervOps.slnx`'ten `ReservationsApi.IntegrationTests` satırını sil. Beklenen: kalan tüm
+   testler **yeşil**, ama ReservationsApi'nin büyük kısmı kapsanmaz → birleşik coverage %78'in çok altına düşer →
+   "Coverage eşiği" adımı kırmızı. Ders: "testler yeşil" ≠ "yeterince test edildi".
+
+### Gerçek sonuçlar
+PR açılıp ilk çalışma bitince doldurulacak: job süreleri, job summary ekran görüntüsü, check adları.
+
+### Henüz yok (3b)
+- Dependabot (pinlenmiş SHA'ları güncel tutan PR'lar açar): ayrı karar.
+- NuGet `packages.lock.json` (paketlerin alt bağımlılıklarını da sabitler).
+- SonarCloud, GHCR push.
