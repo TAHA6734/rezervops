@@ -24,9 +24,10 @@ export default function MyReservations() {
     listReservations(qEmail)
       .then(async (list) => {
         const ids = [...new Set(list.map((r) => r.roomId))]
-        const found = await Promise.all(ids.map(getRoom))
+        // Bir oda alınamazsa liste yine gösterilsin; o satır "Oda {id}" yedeğine düşer
+        const found = await Promise.allSettled(ids.map(getRoom))
         if (ignore) return
-        setRooms(new Map(found.map((r) => [r.id, r])))
+        setRooms(new Map(found.flatMap((s) => (s.status === 'fulfilled' ? [[s.value.id, s.value] as const] : []))))
         setItems(list)
       })
       .catch((e: ApiError) => {
