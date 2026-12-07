@@ -117,12 +117,13 @@ dosyanın ilk satırındaki `line-rate` değeri.
 ### Gerçek sonuçlar (7 Aralık 2026)
 | Proje | Test | Süre | Satır coverage | Dal coverage |
 |---|---|---|---|---|
-| ReservationsApi.UnitTests | 18 | 61 ms | %13,4 (ReservationsApi) | %42,9 |
-| ReservationsApi.IntegrationTests | 19 | 3 sn | %96,0 (ReservationsApi) | %70,5 |
-| MailServiceApi.UnitTests | 12 | 95 ms | %49,5 (MailServiceApi) | %57,1 |
-| frontend (Vitest) | 19 | 263 ms | ölçülmedi | |
+| ReservationsApi.UnitTests | 18 | ~0,1-0,3 sn | %13,4 (ReservationsApi) | %42,9 |
+| ReservationsApi.IntegrationTests | 19 | ~3-4 sn | %96,0 (ReservationsApi) | %70,5 |
+| MailServiceApi.UnitTests | 12 | ~0,1-0,3 sn | %49,5 (MailServiceApi) | %57,1 |
+| frontend (Vitest) | 19 | ~0,3 sn | ölçülmedi | |
 
-`dotnet test` toplam ~19 sn (derleme ve container açılışı dahil).
+Süreler her çalıştırmada değişir (soğuk başlangıç, derleme önbelleği); yaklaşık değerlerdir. `dotnet test` toplam ~20 sn
+(derleme ve container açılışı dahil). Coverage yüzdeleri `dotnet test --collect:"XPlat Code Coverage"` çıktısından.
 - Unit'in %13'ü düşük görünüyor ama beklenen: sadece `ReservationRules`'u hedefliyor. Integration aynı projeyi %96 kapsıyor
   (migration kodu da sayılıyor, yüzdeyi biraz şişirir).
 - MailServiceApi %49,5: `MailSender` (gerçek SMTP) ve `Program.cs` endpoint'i test edilmiyor. Mailpit'e karşı
