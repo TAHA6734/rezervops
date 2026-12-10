@@ -21,12 +21,18 @@ export function fieldForDetail(detail: string): Field | null {
   return null
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// Sunucudaki kalıpla aynı: domain parçalarında nokta yok (doğrusal süre). 254 = RFC 5321 yol sınırı.
+// JS'te $ (m bayrağı yokken) sadece metnin sonu; .NET'teki \z ile aynı.
+export const EMAIL_RE = /^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/
+
+export function validEmail(s: string): boolean {
+  return s.length <= 254 && EMAIL_RE.test(s)
+}
 
 function validate(v: Record<Field, string>): Errors {
   const e: Errors = {}
   if (!v.guestName.trim()) e.guestName = 'Misafir adı boş olamaz.'
-  if (!EMAIL_RE.test(v.email.trim())) e.email = 'Geçerli bir e-posta adresi girin.'
+  if (!validEmail(v.email.trim())) e.email = 'Geçerli bir e-posta adresi girin.'
   if (!v.checkIn || v.checkIn < todayIso()) e.checkIn = 'Giriş tarihi bugünden önce olamaz.'
   if (!v.checkOut || v.checkOut <= v.checkIn) e.checkOut = 'Çıkış tarihi giriş tarihinden sonra olmalıdır.'
   return e
@@ -115,7 +121,7 @@ export default function ReservationForm() {
         checkIn: v.checkIn,
         checkOut: v.checkOut,
       })
-      navigate(`/rezervasyon/${r.id}`)
+      void navigate(`/rezervasyon/${r.id}`)
     } catch (err) {
       const e = err instanceof ApiError ? err : new ApiError(0, 'Beklenmeyen bir hata oluştu.')
       if (e.status === 400) {

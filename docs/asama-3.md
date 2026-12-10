@@ -573,9 +573,89 @@ Değerlendirme: üçü de gerçek (yanlış alarm değil). Düzeltme:
 
 Ders: gate sadece "yeni kod"a bakar. Eski koddaki aynı sorun gate'i kırmaz; görmek için ana dalın genel bulgularına bakmak gerekir.
 
-### Gerçek sonuçlar
-`main` analizinden sonra doldurulacak: job süresi, diller, C# ve TS coverage, Quality Gate, bulguların otomatik analizle
-karşılaştırması (otomatik analiz: Security 3 bulgu (C), Reliability 4 (A), Maintainability 0, coverage yok).
+### Gerçek sonuçlar (`main`, PR #11 merge'ü, 10 Aralık 2026)
+- `sonarcloud` job'u 1 dk 50 sn. Diller (satır kodu): TS 1026, C# 391, YAML 169 (sadece `ci.yml`), Docker 38 (3 Dockerfile),
+  CSS 19, HTML 12. PR'da "Docker: no files" görünmesinin sebebi doğrulandı: PR analizi IaC'de sadece değişen dosyalara bakıyor.
+- Coverage %34,6 (satır %43,4; C# + TS birlikte, frontend düşük olduğu için toplam düşük).
+- Security C (2 vulnerability), Reliability C (1 bug), Maintainability A (23 code smell), hotspot 0, tekrar %0.
+- Otomatik analizle karşılaştırma: o Security 3 / Reliability 4 diyordu. Security'deki fark büyük olasılıkla PR #11'de
+  düzelttiğimiz `frontend` job'undaki `npm ci` (otomatik analizin listesi elimizde olmadığı için doğrulanmadı).
+
+**`docker-compose.yml` analize girmedi.** SonarQube Cloud'un
+[Docker belgesi](https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/languages/docker/) sadece Dockerfile'ı anlatıyor
+("all files named Dockerfile, Dockerfile.*, or *.dockerfile"; desen `sonar.lang.patterns.docker` ile değişir). Compose için
+belgelenmiş destek yok. Log'da "IaC Docker Compose Sensor" adında bir sensör var ama 0 ms'de bitiyor; aynı log'da
+"JSON/generic YAML analizi feature flag ile kapalı" satırı da var. Yorum: Compose analizi belgelenmemiş / henüz açılmamış bir
+özellik; dosyamız YAML olarak sınıflandırılmadığı için sensöre ulaşmıyor. Peşine düşmedik: compose sadece Dev ortamı.
+
+### Temizlik (`features/sonar-temizlik`)
+`main`'deki 26 açık bulgu tek tek değerlendirildi: gerçek olanlar kodla düzeltildi (her biri ayrı commit), pratikte yanlış
+alarm olanlar SonarCloud'da **Accept** edildi (gerekçe aşağıda ve SonarCloud'daki yorumda).
+
+| # | Bulgu | Karar | Nasıl |
+|---|---|---|---|
+| 1 | `frontend/Dockerfile:11` docker:S6505 | Gerçek | `RUN npm ci --ignore-scripts`; `docker build frontend` + konteyner HTTP 200 |
+| 2 | mail `ReservationMailRequest.cs:14` S6444 (regex timeout yok) | Gerçek | Aşağıda "E-posta doğrulaması" |
+| 3 | `ReservationForm.tsx:118` S9383 (navigate Promise'i) | Pratikte yanlış alarm, kodla susturuldu | `void navigate(...)` |
+| 4 | `ReservationForm.tsx:24` S8786 (regex geri izleme) | Gerçek, etkisi düşük | Aşağıda |
+| 5–7 | `Program.cs` S6966 ×3 (`Migrate`/`Run` sync) | **Accept** | Açılışta tek seferlik çağrı, bekleyen istek yok; async'e çevirmenin faydası yok. Migrate Aşama 4'te ayrı job'a taşınacak. |
+| 8 | reservations `Program.cs:50` ASP0027 | Gerçek (temizlik) | `public partial class Program;` silindi; .NET 10 zaten public yapıyor (build + 19 integration test yeşil) |
+| 9 | mail `ReservationMailRequest.cs:14` SYSLIB1045 | Gerçek | `GeneratedRegex`'e geçti (reservations-api ile aynı desen) |
+| 10 | `ReservationApiTests.cs:18` CA1816 | Yanlış alarm, kodla susturuldu | Sınıf `sealed` (finalizer'lı alt sınıf olamaz) |
+| 11 | `ReservationMailTests.cs:62` xUnit1045 | **Accept** | Sadece Test Explorer'ın veri satırlarını ayrı göstermesini etkiler; CI'da 7 satırın 7'si koşuyor |
+| 12–26 | `ReservationApiTests.cs` xUnit1051 ×15 | Gerçek, etkisi düşük | `static CancellationToken Ct => TestContext.Current.CancellationToken;` tüm HTTP çağrılarına |
+
+Ayrıca SonarCloud'un **işaretlemediği** bir yer düzeltildi: `reservations-api` `ReservationRules.cs` aynı e-posta kalıbını,
+timeout'suz ve herkese açık `POST /api/reservations`'ta kullanıyordu (`GeneratedRegex` olduğu için S6444 tetiklenmemiş).
+
+#### E-posta doğrulaması (#2, #4, #9)
+**Sorun:** `^[^@\s]+@[^@\s]+\.[^@\s]+$`. `@`'den sonraki iki grup da nokta içerebildiği için motor, eşleşmeyen bir girdide
+noktayı her olası yerde dener; süre girdi uzunluğunun karesiyle büyür. Uzunluk sınırı da yoktu.
+
+**Ölçüm (eski kod, `"a@" + 50.000 nokta + "@"`, yerel makine):**
+| Yer | Eski kod, tüm doğrulama | Eski kalıp tek başına | Yeni kalıp tek başına |
+|---|---|---|---|
+| reservations-api (`GeneratedRegex`) | 2125 ms | 1877 ms | < 1 sn testi yeşil |
+| mail-service-api (satır içi `Regex`) | 3110 ms | | < 1 sn testi yeşil |
+| frontend (Node) | 1951 ms | 1951 ms | 0 ms |
+
+Testler önce eski kodla çalıştırıldı ve kırmızıydı (süre > 1 sn, 255 karakterlik adres kabul ediliyordu), sonra yeşile döndü.
+
+**Dikkat (denetçi yakaladı): hangi düzeltme neyi ölçüyor?** 50.000 karakterlik girdi 254 sınırına takılır; doğrulama
+fonksiyonu üzerinden yapılan hız testi regex'e hiç ulaşmaz. Yani o test **uzunluk sınırını** ölçer, kalıbı değil: kalıp eski
+karesel haline dönse bile yeşil kalırdı. Bu yüzden ayrıca regex'i sınırı atlayarak doğrudan çağıran testler var
+(`EmailRegex_uzun_kotu_girdide_dogrusal`, frontend'de `EMAIL_RE`). Kanıt: reservations-api'ye geçici olarak eski kalıp konunca
+bu test **kırmızı** oldu (1877 ms), sonra geri alındı. Testin "neyi" ölçtüğünü bilmek, yeşil olmasından önemli.
+
+**Düzeltme (üç yerde aynı):**
+- **254 karakter sınırı** (RFC 5321 yol sınırı): regex hiç çalışmaz. Asıl koruma bu. (Uzunluk UTF-16 karakteri olarak sayılır,
+  RFC ise bayt der; unicode adreslerde sınır biraz gevşek kalır, üç yer kendi içinde tutarlı.)
+- **Doğrusal kalıp:** `^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+\z` (.NET), `...(?:\.[^@\s.]+)+$` (JS). Domain parçalarında nokta yok →
+  belirsizlik yok. Davranış farkı: `a@b..c`, `a@.b.c`, `a@b.c.` artık reddediliyor (zaten geçersiz). Tarayıcıda regex timeout
+  verilemediği için frontend'deki S8786 ancak bununla kapanır.
+- **`\z`, `$` değil** (denetçi yakaladı): .NET'te `$` metnin sonunda **ve sondaki `\n`'den önce** eşleşir; `"a@b.com\n"`
+  geçerli sayılıyordu (yerelde doğrulandı). reservations-api önce `Trim` yaptığı için etkilenmiyordu, ama mail servisinde `Trim`
+  yok: adres `MailboxAddress`'e satır sonuyla gidecekti. `\z` sadece metnin gerçek sonu. JS'te `$` (`m` bayrağı yokken) zaten öyle.
+- Regex ve `SafeIsMatch` `internal`: istek modelinin (DTO) public yüzeyine girmesin; testler `InternalsVisibleTo` ile erişir.
+- **Timeout** (sunucu): `[GeneratedRegex(..., matchTimeoutMilliseconds: 100)]`. İkinci emniyet; sınır varken tetiklenmemeli.
+- **Fail closed:** `RegexMatchTimeoutException` yakalanır ve "geçersiz e-posta" sayılır, **400** döner, 500 değil.
+  Doğrulanamayan girdi reddedilir; 500 de log/alarm gürültüsü yaratırdı (Aşama 6'da alarmlar 5xx'e bakacak).
+  Yardımcı: `SafeIsMatch(Regex, string)` (iki serviste; ortak kütüphane yok, servisler ayrı deploy ediliyor).
+- **Timeout testi:** gerçek kalıp timeout'a düşmediği için test, bilerek felaket geri izleme yapan `^(a+)+$` (1 ms timeout)
+  kullanır. Önce `Assert.Throws<RegexMatchTimeoutException>` ile regex'in gerçekten timeout'a düştüğü kanıtlanır (yoksa test
+  catch yolunu denemeden yeşil geçebilirdi), sonra `SafeIsMatch`'in istisna sızdırmadan `false` döndüğü.
+- Frontend: `export function validEmail` (uzunluk + kalıp), testi `frontend/src/pages/validEmail.test.ts`.
+
+#### Sonuç (yerel)
+- Build: 0 uyarı (xUnit1051 dahil; yeni testlerdeki `Assert.False(re.IsMatch(..))` için gelen xUnit2008 da
+  `Assert.DoesNotMatch` ile giderildi).
+- Testler: backend 63 (19 + 25 + 19), frontend 27, hepsi yeşil. Birleşik backend coverage **%81,3** (önce %80,8).
+
+#### SonarCloud'da Accept (Taha, arayüzden)
+1. sonarcloud.io → `TAHA6734_rezervops` → **Issues** → filtre Rule = `S6966` → 3 bulgu.
+2. Her birinde durum menüsü → **Accept**; yorum olarak yukarıdaki gerekçe.
+3. Aynısı `xUnit1045` (`ReservationMailTests.cs:62`) için.
+Accept edilen bulgu rating'e ve açık bulgu sayısına girmez, Issues'ta filtreyle görünür ve geri alınabilir.
 
 ### Bilerek bozma deneyi: koda sabit şifre
 Ana PR merge edildikten sonra `deney/sabit-sifre` dalında `services/reservations-api/Program.cs`'e açıkça sahte bir
@@ -588,9 +668,5 @@ sabit şifre (ör. connection string içinde `Password=Deneme123!`).
 
 ### Henüz yok (3c)
 - Quality Gate'in ruleset'te zorunlu olması (yukarıdaki karar).
-- Mevcut Security/Reliability bulgularının düzeltilmesi: ayrı temizlik PR'ı. Aynı PR'a: `frontend/Dockerfile`'daki
-  `RUN npm ci` → `--ignore-scripts` (S6505'in imaj tarafı).
 - Sonar cache (`~/.sonar/cache`): birkaç saniyelik kazanç, eklenmedi.
-- xUnit1051 uyarıları (15 adet, hepsi `ReservationApiTests.cs`): xUnit v3, test içindeki async çağrılara
-  `TestContext.Current.CancellationToken` verilmesini öneriyor (test iptal edilince istek de iptal olsun). Build'i kırmıyor; ayrı küçük PR.
 - Dependabot PR'ları da secret alamaz (Dependabot'un kendi secret'ları var); Dependabot eklenince ele alınacak.

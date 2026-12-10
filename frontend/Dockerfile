@@ -8,7 +8,8 @@ WORKDIR /app
 # Önce sadece bağımlılık listesi: kaynak kod değişse de bu katman cache'ten gelir
 COPY package.json package-lock.json ./
 # npm ci: lock dosyasına birebir uyar, uyuşmazlıkta hata verir (npm install gibi lock'u değiştirmez)
-RUN npm ci
+# --ignore-scripts: paketlerin kurulum script'leri çalışmaz (tedarik zinciri; SonarCloud S6505, docs/asama-3.md 3c)
+RUN npm ci --ignore-scripts
 COPY . .
 # tsc tip kontrolü + vite build → /app/dist
 RUN npm run build

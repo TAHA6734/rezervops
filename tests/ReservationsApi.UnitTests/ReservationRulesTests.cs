@@ -30,8 +30,57 @@ public class ReservationRulesTests
     [InlineData("ayse")]
     [InlineData("a@b")]
     [InlineData("ay se@example.com")]
+    [InlineData("a@b..c")]
     public void Validate_bozuk_eposta(string email) =>
         Assert.Equal("Geçerli bir e-posta adresi girin.", ReservationRules.Validate(Req(email: email), Today));
+
+    // 254 = RFC 5321 yol sınırı: 64 (yerel) + 1 (@) + 185 + 4 (".com")
+    static string Email(int domainLen) => new string('a', 64) + "@" + new string('b', domainLen) + ".com";
+
+    [Fact]
+    public void Validate_254_karakter_eposta_gecerli() =>
+        Assert.Null(ReservationRules.Validate(Req(email: Email(185)), Today));
+
+    [Fact]
+    public void Validate_255_karakter_eposta_reddedilir() =>
+        Assert.Equal("Geçerli bir e-posta adresi girin.", ReservationRules.Validate(Req(email: Email(186)), Today));
+
+    // Eşleşmeyen uzun girdi: eski kalıpta nokta iki gruba da girebildiği için süre uzunluğun karesiyle büyüyordu.
+    [Fact]
+    public void Validate_uzun_kotu_eposta_hizli_reddedilir()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var r = ReservationRules.Validate(Req(email: "a@" + new string('.', 50_000) + "@"), Today);
+        sw.Stop();
+        Assert.Equal("Geçerli bir e-posta adresi girin.", r);
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"{sw.ElapsedMilliseconds} ms sürdü");
+    }
+
+    // Kalıbın kendisi doğrusal mı: uzunluk sınırını atlayıp regex'i doğrudan uzun kötü girdiyle çağırır.
+    // (Validate testi 254 sınırında durur; kalıp eski karesel haline dönse bile yeşil kalırdı.)
+    [Fact]
+    public void EmailRegex_uzun_kotu_girdide_dogrusal()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.DoesNotMatch(ReservationRules.EmailRegex(), "a@" + new string('.', 50_000) + "@");
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"{sw.ElapsedMilliseconds} ms sürdü");
+    }
+
+    [Fact]
+    public void EmailRegex_sondaki_satir_sonunu_kabul_etmez() => Assert.DoesNotMatch(ReservationRules.EmailRegex(), "a@b.com\n");
+
+    // Catch yolunu gerçek kalıbı bozmadan denemek için bilerek timeout'a düşen bir regex: (a+)+ iç içe tekrar.
+    [Fact]
+    public void SafeIsMatch_timeout_false_doner_istisna_sizmaz()
+    {
+        var yavas = new System.Text.RegularExpressions.Regex("^(a+)+$",
+            System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(1));
+        var girdi = new string('a', 50) + "!";
+        // Önce regex'in gerçekten timeout'a düştüğünü kanıtla (yoksa aşağıdaki kontrol catch yolunu denemiş olmaz)
+        Assert.Throws<System.Text.RegularExpressions.RegexMatchTimeoutException>(() => yavas.IsMatch(girdi));
+        Assert.False(ReservationRules.SafeIsMatch(yavas, girdi));
+    }
 
     [Fact]
     public void Validate_bosluklu_buyuk_harfli_eposta_gecerli() =>

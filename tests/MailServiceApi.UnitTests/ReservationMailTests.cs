@@ -64,6 +64,56 @@ public class ReservationMailTests
         Assert.Equal([field], req.Validate().Keys);
 
     [Fact]
+    public void Eposta_254_karakter_gecerli() =>
+        Assert.Empty(Req(email: new string('a', 64) + "@" + new string('b', 185) + ".com").Validate());
+
+    // Mail servisinde Trim yok: satır sonuyla biten adres MailboxAddress'e ulaşmamalı.
+    [Fact]
+    public void Eposta_sondaki_satir_sonu_reddedilir() =>
+        Assert.Contains(nameof(ReservationMailRequest.Email), Req(email: "a@b.com\n").Validate().Keys);
+
+    [Fact]
+    public void Eposta_255_karakter_reddedilir() =>
+        Assert.Contains(nameof(ReservationMailRequest.Email),
+            Req(email: new string('a', 64) + "@" + new string('b', 186) + ".com").Validate().Keys);
+
+    [Fact]
+    public void Uzun_kotu_eposta_hizli_reddedilir()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var keys = Req(email: "a@" + new string('.', 50_000) + "@").Validate().Keys;
+        sw.Stop();
+        Assert.Contains(nameof(ReservationMailRequest.Email), keys);
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"{sw.ElapsedMilliseconds} ms sürdü");
+    }
+
+    // Kalıbın kendisi doğrusal mı: uzunluk sınırını atlayıp regex'i doğrudan uzun kötü girdiyle çağırır.
+    // (Validate testi 254 sınırında durur; kalıp eski karesel haline dönse bile yeşil kalırdı.)
+    [Fact]
+    public void EmailRegex_uzun_kotu_girdide_dogrusal()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.DoesNotMatch(ReservationMailRequest.EmailRegex(), "a@" + new string('.', 50_000) + "@");
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"{sw.ElapsedMilliseconds} ms sürdü");
+    }
+
+    [Fact]
+    public void EmailRegex_sondaki_satir_sonunu_kabul_etmez() => Assert.DoesNotMatch(ReservationMailRequest.EmailRegex(), "a@b.com\n");
+
+    // Catch yolunu gerçek kalıbı bozmadan denemek için bilerek timeout'a düşen bir regex: (a+)+ iç içe tekrar.
+    [Fact]
+    public void SafeIsMatch_timeout_false_doner_istisna_sizmaz()
+    {
+        var yavas = new System.Text.RegularExpressions.Regex("^(a+)+$",
+            System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(1));
+        var girdi = new string('a', 50) + "!";
+        // Önce regex'in gerçekten timeout'a düştüğünü kanıtla (yoksa aşağıdaki kontrol catch yolunu denemiş olmaz)
+        Assert.Throws<System.Text.RegularExpressions.RegexMatchTimeoutException>(() => yavas.IsMatch(girdi));
+        Assert.False(ReservationMailRequest.SafeIsMatch(yavas, girdi));
+    }
+
+    [Fact]
     public void Null_eposta_patlamaz() =>
         Assert.Contains(nameof(ReservationMailRequest.Email), (Req() with { Email = null! }).Validate().Keys);
 }
