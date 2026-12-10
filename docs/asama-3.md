@@ -503,11 +503,7 @@ coverlet'e tek çalıştırmada iki format yazdırır: `cobertura` (backend job'
 - Not: `.runsettings` bir XML dosyası; yorumun içinde `--` geçemez (ilk yazımda `dotnet test --settings` yorumu dosyayı bozdu).
 
 **setup-node + `Frontend test + coverage (lcov)`**: `npm ci --ignore-scripts` + `npm test -- --coverage` → `frontend/coverage/lcov.info`.
-İlk sürümde `npm ci` + `npx vitest run --coverage` vardı; SonarCloud bu PR'ın kendi yeni kodunda 3 güvenlik bulgusu buldu ve
-Quality Gate'i kırdı (Security C): S6505 ×2 (kurulum script'leri / `npx` paketin script'lerini çalıştırabilir) ve S8543
-(`npx` sürümü sabit olmayan paketi indirebilir). Lock'taki tek install script'li paket `fsevents` (sadece macOS), yani
-`--ignore-scripts` Linux'ta bir şey bozmaz. Not: `frontend` job'undaki `npm ci` aynı kurala takılır ama yeni kod olmadığı için
-PR gate'ine girmedi; ana dal analizindeki bulgularla birlikte ele alınacak. `vite.config.ts`'te:
+Neden böyle: SonarCloud'un ilk bulguları, aşağıda "Ne gördük". `vite.config.ts`'te:
 - `lcovonly`: sadece `lcov.info` (düz `lcov` yanına JS dosyalı bir HTML rapor da yazar; analize karışmasın). `text`: terminale tablo.
 - `projectRoot: '..'`: yollar repo köküne göre yazılır (`SF:frontend/src/format.ts`); SonarCloud dosyaları böyle eşleştirir.
 - `include: ['src/**']`: testi hiç olmayan dosyalar da raporda %0 görünür. Yoksa sadece testlerin yüklediği dosyalar sayılır ve
@@ -552,8 +548,33 @@ Get-ChildItem TestResults -Recurse -Filter coverage.opencover.xml | Select-Objec
 cd frontend; npx vitest run --coverage; cd ..
 ```
 
+### Ne gördük (PR #11 ilk CI çalışması, 10 Aralık 2026)
+`backend` 55 sn, `frontend` 14 sn, `docker` 40 sn, `sonarcloud` 1 dk 45 sn: hepsi yeşil. **SonarCloud Code Analysis: Failed.**
+
+| Kontrol | Sonuç |
+|---|---|
+| Token log'da mı | Hayır. Komut satırında sadece `$SONAR_TOKEN` adı görünür; token öneki (`sqp_`) log'da 0 kez geçiyor. |
+| Java | Runner'daki Java kullanılmadı; scanner kendi JRE'sini (OpenJDK 21) indirdi. Log "zaman alan işlem" diyor (begin ~40 sn). |
+| Diller (scanAll) | "7 languages detected in 54 preprocessed files". `frontend/src` kaynak olarak, `*.test.ts` test olarak indekslendi; 1764 dosya `.gitignore` sayesinde dışarıda. GitHub Actions YAML analiz edildi (bulgu üretti). Docker için "no files to be analyzed": PR analizi IaC'de sadece **değişen** dosyalara bakıyor, Dockerfile değişmedi. Kesin cevap `main`'in tam analizinde. |
+| Coverage | 3 opencover raporu okundu (C#, 10 dosya eşleşti); `frontend/coverage/lcov.info` analiz edildi. |
+| docker job'u (`vitest/config` import'u) | Kırılmadı. |
+
+**SonarCloud'un ilk katkısı: tedarik zinciri riski.** Gate'i kıran koşul `new_security_rating` = C (eşik A). 3 bulgu da bu
+PR'ın **kendi yeni kodunda**, sonarcloud job'unun frontend adımında (eski bulgulardan biri değil):
+- `githubactions:S6505` ×2: `npm ci` ve `npx`, paketlerin kurulum script'lerini (`preinstall`/`postinstall`) çalıştırır. Ele
+  geçirilmiş bir paket bu script'le runner'da kod çalıştırabilir; sonarcloud job'unda `SONAR_TOKEN` da bellekte.
+- `githubactions:S8543`: `npx <paket>`, paket yerelde yoksa sürümü sabitlenmemiş halini internetten indirip çalıştırır.
+
+Değerlendirme: üçü de gerçek (yanlış alarm değil). Düzeltme:
+- `npm ci --ignore-scripts`: lock'ta install script'li tek paket `fsevents` (sadece macOS, Linux'ta kurulmaz); bir şey bozulmadı
+  (yerelde 19 test, `lcov.info`, `npm run build`).
+- `npx vitest run --coverage` → `npm test -- --coverage`: `package.json`'daki `vitest run`, lock'taki sürümle.
+- Aynı kural `frontend` job'undaki `npm ci`'ye de uygulandı (yeni kod olmadığı için PR gate'ine girmemişti; ayrı commit).
+
+Ders: gate sadece "yeni kod"a bakar. Eski koddaki aynı sorun gate'i kırmaz; görmek için ana dalın genel bulgularına bakmak gerekir.
+
 ### Gerçek sonuçlar
-İlk CI analizinden sonra doldurulacak: job süresi, diller, C# ve TS coverage, Quality Gate, bulguların otomatik analizle
+`main` analizinden sonra doldurulacak: job süresi, diller, C# ve TS coverage, Quality Gate, bulguların otomatik analizle
 karşılaştırması (otomatik analiz: Security 3 bulgu (C), Reliability 4 (A), Maintainability 0, coverage yok).
 
 ### Bilerek bozma deneyi: koda sabit şifre
@@ -567,7 +588,8 @@ sabit şifre (ör. connection string içinde `Password=Deneme123!`).
 
 ### Henüz yok (3c)
 - Quality Gate'in ruleset'te zorunlu olması (yukarıdaki karar).
-- Mevcut Security/Reliability bulgularının düzeltilmesi: ayrı PR.
+- Mevcut Security/Reliability bulgularının düzeltilmesi: ayrı temizlik PR'ı. Aynı PR'a: `frontend/Dockerfile`'daki
+  `RUN npm ci` → `--ignore-scripts` (S6505'in imaj tarafı).
 - Sonar cache (`~/.sonar/cache`): birkaç saniyelik kazanç, eklenmedi.
 - xUnit1051 uyarıları (15 adet, hepsi `ReservationApiTests.cs`): xUnit v3, test içindeki async çağrılara
   `TestContext.Current.CancellationToken` verilmesini öneriyor (test iptal edilince istek de iptal olsun). Build'i kırmıyor; ayrı küçük PR.
