@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- coverlet ayarı: CI iki job da dotnet test komutuna bu dosyayı settings olarak verir. Tek çalıştırmada iki format:
+     cobertura: backend job'u (ReportGenerator + %78 eşiği), opencover: sonarcloud job'u (SonarCloud C# Cobertura okumaz). -->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura,opencover</Format>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
