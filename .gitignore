@@ -12,6 +12,7 @@ obj/
 TestResults/
 # reportgenerator çıktısı (birleşik coverage raporu)
 /coverage/
+frontend/coverage/
 *.log
 
 # Node / frontend
