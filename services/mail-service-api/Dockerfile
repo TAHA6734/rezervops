@@ -1,7 +1,8 @@
 # Aşama 1b: mail-service-api imajı (multi-stage)
 
 # --- 1. AŞAMA: derleme (sadece derlemek için, SDK büyük bir imaj) ---
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+# Digest'e sabit (Aşama 3d): etiket okunsun diye, Docker digest'i kullanır. SDK = global.json (10.0.401).
+FROM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS build
 WORKDIR /src
 
 # Önce SADECE csproj'u kopyala ve restore et. Katman cache'i için: kaynak kod her
@@ -14,7 +15,7 @@ COPY . .
 RUN dotnet publish -c Release -o /app --no-restore
 
 # --- 2. AŞAMA: çalışma imajı (SDK yok, sadece runtime; alpine = küçük) ---
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-alpine3.24@sha256:9dd98219c969bce690111b002347724bbcb903c4604ec3bd09b452ed640b816a AS final
 WORKDIR /app
 
 # Mail tr-TR biçimlendirir (₺, "Ocak"). Alpine imajı varsayılan olarak ICU'suz/invariant gelir;

@@ -1,5 +1,6 @@
 # Aşama 3b: CI. Her PR'da ve main'e her push'ta: derle → unit + integration test → coverage eşiği.
-# Ayrıntılı anlatım: docs/asama-3.md ("3b: CI workflow").
+# Aşama 3d: main'e push ve v* etiketinde imajlar GHCR'a gider (publish job'u; PR'da asla).
+# Ayrıntılı anlatım: docs/asama-3.md ("3b: CI workflow", "3d: GHCR").
 # DİKKAT: job adları (backend, frontend, docker) ruleset'te "required status check" olarak seçili.
 # Bir job'un adını değiştirirsen önce ruleset'i güncelle, yoksa PR'lar eski adı sonsuza dek bekler.
 # "sonarcloud" job'u bilerek zorunlu DEĞİL: dış servis kesintisi merge'ü kilitlemesin (docs/asama-3.md, "3c").
@@ -10,6 +11,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']   # sürüm etiketi (v0.2.0, v0.0.0-deney.1); v-test gibi semver olmayan tetiklemez
 
 # En az yetki: workflow'un GITHUB_TOKEN'ı repoyu sadece okuyabilir (yazamaz, PR'a yorum atamaz).
 permissions:
@@ -137,7 +139,7 @@ jobs:
       - run: npm test       # Vitest
       - run: npm run build  # tsc tip kontrolü + vite build
 
-  # Üç imajın derlendiğini doğrular. Push yok (GHCR: Aşama 3d).
+  # Üç imajın derlendiğini doğrular. Push yok: yayın ayrı "publish" job'unda (yazma yetkisi sadece orada).
   # needs: testler kırmızıysa imaj derlemeye dakika harcanmaz; bu job "skipped" olur.
   docker:
     name: docker
@@ -152,6 +154,77 @@ jobs:
       - run: docker build services/mail-service-api
       - run: docker build frontend
 
+  # Aşama 3d: üç imajı GHCR'a gönderir (videodaki "Package → Artifactory").
+  # Sadece main'e push ve v* etiketinde; PR'da "skipped". Ruleset'te zorunlu DEĞİL (PR'da hiç koşmaz).
+  # Ayrı job olmasının nedeni: packages: write sadece burada; PR kodu yazma yetkili token'ı hiç görmez.
+  publish:
+    name: publish
+    timeout-minutes: 20  # takılırsa varsayılan 360 dk beklemesin
+    needs: [backend, frontend, docker]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    # Aynı imaj + aynı ref için publish'ler sırayla: art arda iki merge'de eski olan sonra bitip :main'i geri çekemez.
+    # cancel-in-progress: false → koşan push yarıda kesilmez; kuyrukta bekleyen eski çalışma yenisiyle değiştirilir.
+    # Bedeli: art arda 3 merge'de ortadakinin sha- imajı hiç yayınlanmayabilir (docs/asama-3.md, "3d").
+    concurrency:
+      group: publish-${{ matrix.image }}-${{ github.ref }}
+      cancel-in-progress: false
+    # Job düzeyindeki permissions workflow düzeyini EZER (birleştirmez): contents: read burada tekrar yazılmalı.
+    permissions:
+      contents: read    # checkout
+      packages: write   # GHCR'a push; GITHUB_TOKEN bu yetkiyle yazar, ayrı secret yok
+    # Aynı adımlar üç imaj için; UI'da "publish (frontend)" gibi üç satır olur.
+    strategy:
+      matrix:
+        include:
+          - image: reservations-api
+            context: services/reservations-api
+          - image: mail-service-api
+            context: services/mail-service-api
+          - image: frontend
+            context: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # buildx: type=gha cache'i düz "docker build" yazamaz, buildx sürücüsü gerekir.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # GITHUB_TOKEN ile giriş: her çalışmada GitHub'ın ürettiği, iş bitince geçersiz olan token.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Etiket ve OCI label'larını üretir. Label'lar otomatik: source (GHCR paketi repoya bu sayede bağlanır),
+      # revision (commit SHA), created, version.
+      # sha-<7>: değişmez; sadece main'de üretilir (etiket push'u aynı commit'i yeniden derler, digest değişir,
+      #   sha etiketi ikinci kez yazılıp "değişmez" sözü bozulmasın).
+      # main: kayar, son merge. 0.2.0 / 0.2: v* etiketinden. latest yok (docs/asama-3.md, "3d").
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/taha6734/rezervops-${{ matrix.image }}  # GHCR adı küçük harf olmalı (TAHA6734 olmaz)
+          flavor: latest=false
+          tags: |
+            type=sha,prefix=sha-,format=short,enable=${{ github.ref_type == 'branch' }}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      # cache: katmanlar GitHub Actions cache'inde saklanır; sonraki main çalışmasında restore/npm ci katmanları
+      # yeniden yapılmaz. scope imaj başına: yoksa üç imaj aynı cache'i birbirinin üstüne yazar.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
   # Aşama 3c: SonarCloud statik analiz + coverage. backend'e gömülmedi: SonarCloud kesintisi zorunlu
   # "backend" check'ini kırmızıya düşürmesin. Kod kalitesi kararını PR'daki SonarCloud check'i verir.
   sonarcloud:
@@ -159,7 +232,9 @@ jobs:
     timeout-minutes: 20  # build + testler backend'deki gibi yeniden koşuyor, üstüne analiz
     runs-on: ubuntu-latest
     # Fork'tan gelen PR'da secret yok: job hiç başlamaz ("skipped"), kırmızı olmaz.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # Etiket push'unda da koşmaz: sürüm etiketi main'deki bir commit'e konur, o commit main push'unda analiz edildi
+    # (etiket SonarCloud'da ayrı dal olmasın).
+    if: github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

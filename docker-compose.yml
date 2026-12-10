@@ -3,7 +3,7 @@
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0   # digest'e sabit (Aşama 3d)
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?.env dosyasında POSTGRES_USER tanımlı değil}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlı değil}
@@ -45,7 +45,8 @@ services:
     # service_healthy yazsaydık mail/Mailpit bozukken rezervasyon API'si hiç ayağa kalkmazdı.
 
   mailpit:
-    image: axllent/mailpit:v1.34.1            # sahte SMTP sunucusu + web arayüzü (sadece Dev/Test)
+    # sahte SMTP sunucusu + web arayüzü (sadece Dev/Test); digest'e sabit (Aşama 3d)
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     ports:
       - "127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}:8025"   # web arayüzü; SMTP portu (1025) bilerek YAYINLANMAZ
     healthcheck:
