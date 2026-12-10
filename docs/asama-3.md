@@ -1,7 +1,7 @@
 # Aşama 3: CI (testler, Actions, SonarCloud, GHCR)
 
 Videodaki karşılığı: "kod her push'ta otomatik derlenir ve test edilir; test kırmızıysa merge yok".
-Bu belgede iki parça var: **3a testler**, **3b CI workflow** (GitHub Actions). SonarCloud ve GHCR sonraki parçalarda.
+Bu belgede üç parça var: **3a testler**, **3b CI workflow** (GitHub Actions), **3c SonarCloud** (statik analiz). GHCR sonraki parçada.
 CI'ın "kırmızı/yeşil" kararı testlerden gelir. Önce test olmalı, sonra onları otomatik çalıştıran makine.
 
 ## 3a: Testler
@@ -429,4 +429,118 @@ eşiği) yukarıdaki [Deney 1](#deney-1-sonucu-pr-8-10-aralık-2026) ve [Deney 2
 - NuGet `packages.lock.json` (paketlerin alt bağımlılıklarını da sabitler).
 - Dockerfile'lardaki `mcr.microsoft.com/dotnet/sdk:10.0` ve `aspnet:10.0-alpine` kayan etiket: imajdaki SDK `global.json`
   ile aynı olmayabilir, yarın başka sürüm gelebilir. Aşama 3d'de (GHCR) sürüm ya da digest ile sabitlenecek.
-- SonarCloud, GHCR push.
+- GHCR push. (SonarCloud: 3c.)
+
+## 3c: SonarCloud (statik analiz)
+
+### Ne yaptık
+- SonarCloud'da proje: organization `taha6734`, project key `TAHA6734_rezervops`. **Automatic Analysis kapalı**: analiz artık
+  CI'dan gönderiliyor (ikisi birden açık olamaz).
+- GitHub → Settings → Secrets → Actions: `SONAR_TOKEN` (SonarCloud → My Account → Security'den üretildi). Repoda token yok.
+- `dotnet-tools.json`: `dotnet-sonarscanner` `12.1.0` (tam sürüm, `rollForward: false`).
+- `ci.yml`: yeni `sonarcloud` job'u (begin → build → test → frontend coverage → end).
+- Frontend: `@vitest/coverage-v8` `5.1.2` (vitest ile birebir), `vite.config.ts`'te lcov raporu; `frontend/coverage/`
+  `.gitignore` ve `.dockerignore`'da.
+
+### Videodaki karşılığı
+| Video | Bizde |
+|---|---|
+| Kod kalitesi / statik analiz (kodu çalıştırmadan okuyup hata, açık, kötü koku arar) | SonarCloud, her PR'da ve `main`'e her push'ta |
+| Quality gate ("kalite eşiği geçilmezse ilerleme") | SonarCloud'un "Sonar way" gate'i, PR'da ayrı check: **SonarCloud Code Analysis** |
+
+Testlerden farkı: test "kod doğru çalışıyor mu" sorar, statik analiz "kod nasıl yazılmış" (sabit şifre, null riski,
+kopya kod, okunmayan değişken). Coverage ikisini bağlar: hangi satırı hiçbir test çalıştırmıyor.
+
+### Neden ayrı job (backend'e gömülmedi)
+SonarCloud **dış bir servis**. Analiz `backend` job'unun içinde olsaydı SonarCloud'un kesintisi, token'ın süresinin dolması
+ya da scanner'ın inememesi **zorunlu `backend` check'ini** kırmızı yapardı: kodda hiçbir hata yokken tüm merge'ler kilitlenirdi.
+1b'deki **yumuşak bağımlılık** fikrinin aynısı: mail servisi çökünce rezervasyon yine 201 dönüyordu; burada da SonarCloud
+çökünce merge devam edebilmeli.
+- `sonarcloud` ruleset'te zorunlu **değil**: kırmızıysa PR'da görünür, merge'ü engellemez.
+- `docker` job'unun `needs`'ine eklenmedi: Sonar'ın durumu imaj derlemeyi etkilemesin.
+- Bedeli: build + testler ikinci kez koşar (backend süresi kadar runner dakikası; public repoda ücretsiz). Kaçış yok: scanner
+  derlemeyi `begin` ile `end` arasında **izlemek** zorunda (C# analizi derleyicinin içinde çalışır).
+
+### sonarcloud job'u blok blok
+**`if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository`**: fork'tan
+gelen PR'larda GitHub secret vermez (yoksa herkes PR açıp token'ı çalabilirdi). Token'sız `begin` hata verirdi; bu koşulla
+job hiç başlamaz, "skipped" görünür, kırmızı olmaz. (`secrets` job düzeyindeki `if`'te kullanılamadığı için repo adı
+karşılaştırılır.)
+
+**`fetch-depth: 0`**: checkout normalde sadece son commit'i indirir. SonarCloud "yeni kod"u (bu PR'da/son sürümden beri
+değişen satırlar) ve her satırın yazarını `git blame` ile bulur; bunun için tüm geçmiş lazım.
+
+**setup-dotnet + cache + `dotnet tool restore`**: backend job'uyla aynı (aynı SHA'lar, aynı NuGet cache anahtarı).
+
+**`Sonar begin`**: scanner'ı hazırlar ve MSBuild'e takılır; sonraki `dotnet build` sırasında analizciler derleyiciyle birlikte çalışır.
+- `/k` project key, `/o` organization, `sonar.host.url` SonarCloud adresi.
+- `sonar.token="$SONAR_TOKEN"`: token `env:` ile sadece bu adıma verilir, komuta kabuk değişkeni olarak girer. YAML'a
+  `${{ secrets.SONAR_TOKEN }}` doğrudan yazılmaz (değer betiğin içine gömülürdü). GitHub secret'ı log'da `***` yapar.
+  `sonar.verbose` bu yüzden açılmadı (ayrıntılı log'a ayar dökümü düşer).
+- `sonar.scanner.scanAll=true`: .NET scanner normalde sadece csproj'lerin içindeki dosyalara bakar. Bu ayar repo kökündeki
+  diğer dosyaları da (frontend TS/CSS/HTML, Dockerfile'lar, workflow ve compose YAML'ları) analize katar. `.gitignore`'dakiler
+  (`node_modules`, `dist`, `bin`, `obj`) git üzerinden dışarıda kalır. Yeni sürümlerde varsayılan açık olabilir; açıkça yazıldı.
+- `sonar.cs.opencover.reportsPaths`: C# coverage dosyaları. `sonar.javascript.lcov.reportPaths`: frontend coverage.
+- `sonar.exclusions="**/Migrations/**"`: EF'in ürettiği kod analiz edilmez (backend coverage eşiğindeki filtreyle aynı mantık).
+
+**`dotnet build`**: begin'den sonra; analiz bu adımda olur.
+
+**`Test + coverage (opencover)`**: SonarCloud C# coverage'ı için Cobertura okumuyor; coverlet'e
+`-- DataCollectionRunSettings...Format=opencover` ile opencover formatı yazdırılır. Backend job'u değişmedi (Cobertura +
+ReportGenerator + %78 eşiği aynen).
+
+**setup-node + `Frontend test + coverage (lcov)`**: `npx vitest run --coverage` → `frontend/coverage/lcov.info`. `vite.config.ts`'teki
+`projectRoot: '..'` yolları repo köküne göre yazdırır (`SF:frontend/src/format.ts`); SonarCloud dosyaları böyle eşleştirir.
+(`defineConfig` bu yüzden `vitest/config`'ten geliyor: Vite'ın kendi tipinde `test` alanı yok, `tsc` hata veriyordu.)
+
+**`Sonar end`**: toplanan sonuçları ve coverage'ı SonarCloud'a gönderir. Token buraya da verilir: scanner `begin`'deki
+token'ı diske yazmaz. `if: !cancelled()`: test kırmızı olsa da analiz gönderilsin (en çok o zaman lazım).
+
+**Quality Gate'i job beklemiyor** (`sonar.qualitygate.wait` yok). İki ayrı sinyal:
+- `sonarcloud` job'u (GitHub Actions): "analiz gönderilebildi mi".
+- **SonarCloud Code Analysis** check'i (SonarCloud GitHub App'i yazar): "kod kalite eşiğini geçti mi".
+Bu yüzden job'a `permissions` eklenmedi; workflow'un `contents: read`'i yeter, PR'a GITHUB_TOKEN ile bir şey yazılmıyor.
+
+### Quality Gate zorunlu olsun mu? (karar: Taha)
+**Artı:** güvenlik açığı, gözden geçirilmemiş hotspot, yeni kodda düşük coverage `main`'e giremez; videodaki quality gate
+birebir uygulanır; review'de gözden kaçanı makine yakalar.
+
+**Eksi:**
+- SonarCloud kesintisinde check hiç gelmez → tüm PR'lar "Expected — Waiting for status" ile kilitlenir ("Job adları sabit"
+  bölümündeki sorunun aynısı, ama bu kez kontrol bizde değil). Ruleset bypass ile aşılır, elle iş.
+- Fork PR'larında analiz koşmaz → check asla gelmez → dışarıdan katkı merge edilemez.
+- "Sonar way" yeni kodda %80 coverage ister: testi az olan frontend değişiklikleri gate'i kırabilir.
+- Yanlış alarmlar gate'i kırar; SonarCloud'da "Safe / False positive" işaretlemek ek adım.
+
+**Öneri:** şimdilik zorunlu değil. Birkaç PR boyunca gate'i gözlemle, mevcut bulguları ayrı PR'da temizle, sonra karar ver.
+Zorunlu yapılırsa sıra 3b'deki gibi: check bir kez raporlansın → ruleset → Add checks → **SonarCloud Code Analysis**.
+
+### Komutlar
+```powershell
+# Bir kerelik kurulum (yapıldı)
+dotnet tool install dotnet-sonarscanner                     # kök dotnet-tools.json'a tam sürüm
+cd frontend; npm install -D -E @vitest/coverage-v8@5.1.2; cd ..
+
+# Yerelde coverage dosyalarını üret (Docker Desktop açık; analiz CI'da)
+dotnet test -c Release --collect:"XPlat Code Coverage" --results-directory TestResults -- DataCollectionRunSettings.DataCollector.Configuration.Format=opencover
+cd frontend; npx vitest run --coverage; cd ..
+```
+
+### Gerçek sonuçlar
+İlk CI analizinden sonra doldurulacak: job süresi, diller, C# ve TS coverage, Quality Gate, bulguların otomatik analizle
+karşılaştırması (otomatik analiz: Security 3 bulgu (C), Reliability 4 (A), Maintainability 0, coverage yok).
+
+### Bilerek bozma deneyi: koda sabit şifre
+Ana PR merge edildikten sonra `deney/sabit-sifre` dalında `services/reservations-api/Program.cs`'e açıkça sahte bir
+sabit şifre (ör. connection string içinde `Password=Deneme123!`).
+- **Beklenen:** S2068 (hard-coded credentials) → yeni kodda gözden geçirilmemiş Security Hotspot → Quality Gate **Failed**,
+  SonarCloud check'i kırmızı. `backend`, `frontend`, `docker` yeşil; gate zorunlu değilse merge düğmesi açık kalır
+  (zorunluluk kararının etkisini gösterir).
+- Draft PR, merge edilmez, dal silinir. Gerçek bir sağlayıcı token'ına benzeyen değer kullanılmaz (GitHub push protection'ı
+  tetiklemesin, gerçek sır sanılmasın).
+
+### Henüz yok (3c)
+- Quality Gate'in ruleset'te zorunlu olması (yukarıdaki karar).
+- Mevcut Security/Reliability bulgularının düzeltilmesi: ayrı PR.
+- Sonar cache (`~/.sonar/cache`): birkaç saniyelik kazanç, eklenmedi.
+- Dependabot PR'ları da secret alamaz (Dependabot'un kendi secret'ları var); Dependabot eklenince ele alınacak.
