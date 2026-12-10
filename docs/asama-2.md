@@ -32,8 +32,9 @@ Değerler `gh api repos/TAHA6734/rezervops/rulesets/28956865` çıktısından al
 | İzin verilen merge yöntemleri | merge, squash, rebase | Şimdilik hepsi açık. Bu projede merge commit kullanıyoruz (PR #1–#4 öyle). |
 | Require status checks to pass | **yok** | Henüz CI yok. Aşama 3'te açılacak (aşağıda). |
 
-API çıktısında ayrıca `require_extra_approval_for_unattributed_changes: true` alanı var. Arayüzdeki
-karşılığı henüz doğrulanmadı. Onay sayısı 0 iken bir etkisi olması beklenmiyor; Aşama 3'te tekrar bakılacak.
+API çıktısında ayrıca `require_extra_approval_for_unattributed_changes: true` alanı var. Arayüzdeki karşılığı
+(Aşama 3'te doğrulandı): **"Require an additional approval for unattributed Copilot pull requests"**. Copilot'un açtığı
+ve bir kişiye atfedilmeyen PR'lar için ek bir onay ister. Zorunlu onay sayısı 0 olduğu için bu projede etkisiz.
 
 ## "Required approvals 0" kararı
 - **Tek kişi:** repoda yazan tek kişi Taha. GitHub, PR açan kişinin **kendi PR'ını onaylamasına izin vermez**.
