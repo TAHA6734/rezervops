@@ -366,7 +366,7 @@ git branch --list 'deney/*'; git ls-remote --heads origin 'deney/*'   # kontrol:
 | `frontend` | ✅ success | 22 sn |
 | `docker` | ⊘ skipped (`needs` yüzünden hiç başlamadı, adımı yok) | 0 |
 
-Log:
+Log (kısaltılmış):
 ```
 Failed ReservationsApi.UnitTests.ReservationRulesTests.ToMailRequest_gece_ve_tutar [64 ms]
   Assert.Equal() Failure: Values differ
@@ -377,7 +377,7 @@ Passed!  - 12/12 MailServiceApi.UnitTests, 19/19 ReservationsApi.IntegrationTest
 ```
 - `dotnet test` bir projede hata olunca durmaz; diğer iki test projesi de koştu.
 - backend içinde: test adımı kırmızı olduktan sonra `Coverage raporu`, `Job summary` ve artifact yükleme yine çalıştı
-  (`if: !cancelled()`); `Coverage eşiği` atlandı (onda `if` yok). Yukarıdaki tasarım doğrulandı.
+  (`if: !cancelled()`; `Job summary` ek olarak rapor dosyası varsa); `Coverage eşiği` atlandı (onda `if` yok). Yukarıdaki tasarım doğrulandı.
 - Merge kutusu: **"Some checks were not successful — 1 failing, 1 skipped, 1 successful"**. `backend` ❌ Required,
   `docker` ⊘ Skipped Required (nötr gri ikon, kırmızı değil), `frontend` ✓ Required. Merge düğmesi gri.
   `gh pr view`: `mergeStateStatus: BLOCKED`, `mergeable: MERGEABLE` (çakışma yok, engel check).
@@ -406,10 +406,11 @@ Artifact'taki raporun (`backend-test-sonuclari/coverage`) satır dökümü:
 
 | | Normal (3a ölçümü) | Integration'sız |
 |---|---|---|
-| ReservationsApi | %95,7 (205/214) | **%13,6 (29/214)** |
+| ReservationsApi | %95,7 (205/214) | **%13,5 (29/214)** |
 | MailServiceApi | %48,4 (48/99) | %48,4 (48/99) |
 | **Birleşik** | **%80,8 (253/313)** | **%24,6 (77/313)** |
 
+Yüzdeler ReportGenerator'ın gösterdiği gibi: yuvarlamaz, aşağı keser (29/214 = %13,55 → %13,5; 205/214 = %95,79 → %95,7).
 Branch coverage %50 (26/52). MailServiceApi değişmedi (integration projesi onu test etmiyor). ReservationsApi'de
 endpoint'ler, EF ve mail istemcisi sadece integration testlerinde çalışıyor; unit testler neredeyse yalnız `ReservationRules`'ı kapsıyor.
 
