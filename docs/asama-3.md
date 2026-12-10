@@ -268,8 +268,9 @@ Bu repoda sadece `actions/*` (GitHub'ın kendi) action'ları var; ilke onlara da
 ### backend job adımları
 1. checkout → setup-dotnet (`global.json`) → NuGet cache
 2. `dotnet tool restore` (ReportGenerator), `dotnet restore`, `dotnet build -c Release --no-restore`
-3. `dotnet test -c Release --no-build --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults`:
+3. `dotnet test -c Release --no-build --settings coverage.runsettings --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults`:
    kökten 3 proje. Her proje kendi `TestResults/<guid>/coverage.cobertura.xml` dosyasını ve bir `.trx` (test sonucu) yazar.
+   (3c'den beri `coverage.runsettings` aynı klasöre `coverage.opencover.xml` da yazdırır; backend onu kullanmaz.)
 4. **Coverage raporu**: ReportGenerator 3 dosyayı birleştirir. Aynı satırı hem unit hem integration kapsıyorsa bir kez sayılır.
    - `-reports:"TestResults/*/coverage.cobertura.xml"`: tek seviye. `--logger trx` coverage dosyasının bir kopyasını
      `TestResults/<ad>/In/<makine>/` altına da koyuyor; `**` deseni aynı dosyayı iki kez okurdu.
@@ -331,7 +332,7 @@ listede çıkmaz. Bu yüzden sıra: PR aç → CI bir kez yeşil biter → rules
 ### Komutlar (yerelde CI'ın aynısı)
 ```powershell
 dotnet tool restore
-dotnet test -c Release --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults
+dotnet test -c Release --settings coverage.runsettings --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults
 dotnet reportgenerator -reports:"TestResults/*/coverage.cobertura.xml" -targetdir:coverage `
   -reporttypes:"MarkdownSummaryGithub;Cobertura" -assemblyfilters:"+ReservationsApi;+MailServiceApi" `
   -filefilters:"-**/Migrations/**;-**/obj/**"
@@ -488,9 +489,18 @@ değişen satırlar) ve her satırın yazarını `git blame` ile bulur; bunun i�
 
 **`Build`** (`id: build`): begin'den sonra; analiz bu adımda olur.
 
-**`Test + coverage (opencover)`**: SonarCloud C# coverage'ı için Cobertura okumuyor; coverlet'e
-`-- DataCollectionRunSettings...Format=opencover` ile opencover formatı yazdırılır. Backend job'u değişmedi (Cobertura +
-ReportGenerator + %78 eşiği aynen).
+**`Test + coverage (opencover)`**: SonarCloud C# coverage'ı için Cobertura okumuyor. Kökteki `coverage.runsettings`
+coverlet'e tek çalıştırmada iki format yazdırır: `cobertura` (backend job'u: ReportGenerator + %78 eşiği) ve `opencover`
+(bu job). İki job aynı dosyayı `--settings coverage.runsettings` ile verir; format ayarı tek yerde.
+- **İlk denemede ne oldu:** format komut satırından verilmişti: `-- DataCollectionRunSettings.DataCollector.Configuration.Format=opencover`.
+  VSTest bu noktalı yolu birebir XML'e çevirir; yolda `DataCollectors` sarmalayıcısı eksik olduğu için
+  `<DataCollectionRunSettings><DataCollector>` diye geçersiz bir XML çıktı. Sonuç: "'DataCollectors' ayarları geçersiz.
+  Beklenmeyen XmlElement: 'DataCollector'", build başarılı, **testler hiç çalışmadı** (3 projede `MSB6006`).
+  Test platformuyla (xunit.v3.mtp-off / VSTest) ilgisi yoktu: doğru yolla (`...DataCollectors.DataCollector...`) aynı komut çalıştı.
+  Dosyaya geçmenin artısı: XML'i okumak kolay, iki job aynı ayarı paylaşıyor, komut satırı kısa.
+- Yerel doğrulama (10 Aralık 2026): 49 test geçti (18 + 12 + 19); `TestResults/*/coverage.opencover.xml` 3 dosya,
+  `coverage.cobertura.xml` 3 dosya; birleşik satır coverage %80,8, eşik geçti (önceki ölçümle aynı).
+- Not: `.runsettings` bir XML dosyası; yorumun içinde `--` geçemez (ilk yazımda `dotnet test --settings` yorumu dosyayı bozdu).
 
 **setup-node + `Frontend test + coverage (lcov)`**: `npx vitest run --coverage` → `frontend/coverage/lcov.info`. `vite.config.ts`'te:
 - `lcovonly`: sadece `lcov.info` (düz `lcov` yanına JS dosyalı bir HTML rapor da yazar; analize karışmasın). `text`: terminale tablo.
@@ -532,7 +542,8 @@ dotnet tool install dotnet-sonarscanner                     # kök dotnet-tools.
 cd frontend; npm install -D -E @vitest/coverage-v8@5.1.2; cd ..
 
 # Yerelde coverage dosyalarını üret (Docker Desktop açık; analiz CI'da)
-dotnet test -c Release --collect:"XPlat Code Coverage" --results-directory TestResults -- DataCollectionRunSettings.DataCollector.Configuration.Format=opencover
+dotnet test -c Release --settings coverage.runsettings --collect:"XPlat Code Coverage" --results-directory TestResults
+Get-ChildItem TestResults -Recurse -Filter coverage.opencover.xml | Select-Object FullName  # 3 proje
 cd frontend; npx vitest run --coverage; cd ..
 ```
 
@@ -553,4 +564,6 @@ sabit şifre (ör. connection string içinde `Password=Deneme123!`).
 - Quality Gate'in ruleset'te zorunlu olması (yukarıdaki karar).
 - Mevcut Security/Reliability bulgularının düzeltilmesi: ayrı PR.
 - Sonar cache (`~/.sonar/cache`): birkaç saniyelik kazanç, eklenmedi.
+- xUnit1051 uyarıları (15 adet, hepsi `ReservationApiTests.cs`): xUnit v3, test içindeki async çağrılara
+  `TestContext.Current.CancellationToken` verilmesini öneriyor (test iptal edilince istek de iptal olsun). Build'i kırmıyor; ayrı küçük PR.
 - Dependabot PR'ları da secret alamaz (Dependabot'un kendi secret'ları var); Dependabot eklenince ele alınacak.
