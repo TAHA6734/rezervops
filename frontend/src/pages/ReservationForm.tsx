@@ -120,7 +120,7 @@ export default function ReservationForm() {
         checkIn: v.checkIn,
         checkOut: v.checkOut,
       })
-      navigate(`/rezervasyon/${r.id}`)
+      void navigate(`/rezervasyon/${r.id}`)
     } catch (err) {
       const e = err instanceof ApiError ? err : new ApiError(0, 'Beklenmeyen bir hata oluştu.')
       if (e.status === 400) {
