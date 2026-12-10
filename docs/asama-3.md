@@ -502,7 +502,12 @@ coverlet'e tek çalıştırmada iki format yazdırır: `cobertura` (backend job'
   `coverage.cobertura.xml` 3 dosya; birleşik satır coverage %80,8, eşik geçti (önceki ölçümle aynı).
 - Not: `.runsettings` bir XML dosyası; yorumun içinde `--` geçemez (ilk yazımda `dotnet test --settings` yorumu dosyayı bozdu).
 
-**setup-node + `Frontend test + coverage (lcov)`**: `npx vitest run --coverage` → `frontend/coverage/lcov.info`. `vite.config.ts`'te:
+**setup-node + `Frontend test + coverage (lcov)`**: `npm ci --ignore-scripts` + `npm test -- --coverage` → `frontend/coverage/lcov.info`.
+İlk sürümde `npm ci` + `npx vitest run --coverage` vardı; SonarCloud bu PR'ın kendi yeni kodunda 3 güvenlik bulgusu buldu ve
+Quality Gate'i kırdı (Security C): S6505 ×2 (kurulum script'leri / `npx` paketin script'lerini çalıştırabilir) ve S8543
+(`npx` sürümü sabit olmayan paketi indirebilir). Lock'taki tek install script'li paket `fsevents` (sadece macOS), yani
+`--ignore-scripts` Linux'ta bir şey bozmaz. Not: `frontend` job'undaki `npm ci` aynı kurala takılır ama yeni kod olmadığı için
+PR gate'ine girmedi; ana dal analizindeki bulgularla birlikte ele alınacak. `vite.config.ts`'te:
 - `lcovonly`: sadece `lcov.info` (düz `lcov` yanına JS dosyalı bir HTML rapor da yazar; analize karışmasın). `text`: terminale tablo.
 - `projectRoot: '..'`: yollar repo köküne göre yazılır (`SF:frontend/src/format.ts`); SonarCloud dosyaları böyle eşleştirir.
 - `include: ['src/**']`: testi hiç olmayan dosyalar da raporda %0 görünür. Yoksa sadece testlerin yüklediği dosyalar sayılır ve

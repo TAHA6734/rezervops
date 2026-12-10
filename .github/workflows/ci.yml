@@ -216,9 +216,11 @@ jobs:
       - name: Frontend test + coverage (lcov)
         if: ${{ !cancelled() && steps.begin.outcome == 'success' && steps.build.outcome == 'success' }}
         working-directory: frontend
+        # --ignore-scripts: paket kurulum script'leri çalışmasın (tedarik zinciri; SonarCloud S6505).
+        # npx yerine npm test: lock'taki vitest çalışır, eksikse internetten inmez (S8543).
         run: |
-          npm ci
-          npx vitest run --coverage
+          npm ci --ignore-scripts
+          npm test -- --coverage
 
       # Test kırmızı olsa da analiz gönderilsin; begin ya da build kırıksa gönderilmez (asıl hatayı gölgelemesin). Token end'e de verilir: scanner onu diske yazmaz.
       - name: Sonar end
