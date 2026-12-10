@@ -1,7 +1,8 @@
 # Aşama 3: CI (testler, Actions, SonarCloud, GHCR)
 
 Videodaki karşılığı: "kod her push'ta otomatik derlenir ve test edilir; test kırmızıysa merge yok".
-Bu belgede üç parça var: **3a testler**, **3b CI workflow** (GitHub Actions), **3c SonarCloud** (statik analiz). GHCR sonraki parçada.
+Bu belgede dört parça var: **3a testler**, **3b CI workflow** (GitHub Actions), **3c SonarCloud** (statik analiz),
+**3d GHCR** (imajları paket deposuna gönderme). Aşama 3 `v0.2.0` ile kapanır.
 CI'ın "kırmızı/yeşil" kararı testlerden gelir. Önce test olmalı, sonra onları otomatik çalıştıran makine.
 
 ## 3a: Testler
@@ -169,7 +170,7 @@ büyük olasılıkla **yeşil** geçer, hata canlıya giderdi. (Ayrıca `Migrate
 uygulama hiç açılmazdı; açılsa bile 409 testi kısıt olmadığı için kırmızı olurdu.) Ayrı bir InMemory projesi kurulmadı.
 
 ### Henüz yok
-- SonarCloud, GHCR imajları: Aşama 3'ün sonraki parçaları.
+- ~~SonarCloud, GHCR imajları~~: 3c ve 3d'de yapıldı.
 - Frontend coverage (`@vitest/coverage-v8`).
 - MailSender'ın gerçek SMTP (Mailpit) integration testi.
 - E2E (Playwright) ve yük testi (k6): Aşama 5.
@@ -428,9 +429,9 @@ eşiği) yukarıdaki [Deney 1](#deney-1-sonucu-pr-8-10-aralık-2026) ve [Deney 2
 ### Henüz yok (3b)
 - Dependabot (pinlenmiş SHA'ları güncel tutan PR'lar açar): ayrı karar.
 - NuGet `packages.lock.json` (paketlerin alt bağımlılıklarını da sabitler).
-- Dockerfile'lardaki `mcr.microsoft.com/dotnet/sdk:10.0` ve `aspnet:10.0-alpine` kayan etiket: imajdaki SDK `global.json`
-  ile aynı olmayabilir, yarın başka sürüm gelebilir. Aşama 3d'de (GHCR) sürüm ya da digest ile sabitlenecek.
-- GHCR push. (SonarCloud: 3c.)
+- ~~Dockerfile'lardaki `mcr.microsoft.com/dotnet/sdk:10.0` ve `aspnet:10.0-alpine` kayan etiket~~: **3d'de kapandı**
+  (`sdk:10.0.401` = `global.json`, hepsi digest'e sabit; bkz. "3d: Digest sabitleme").
+- ~~GHCR push~~: 3d. (SonarCloud: 3c.)
 
 ## 3c: SonarCloud (statik analiz)
 
@@ -535,6 +536,9 @@ birebir uygulanır; review'de gözden kaçanı makine yakalar.
 
 **Öneri:** şimdilik zorunlu değil. Birkaç PR boyunca gate'i gözlemle, mevcut bulguları ayrı PR'da temizle, sonra karar ver.
 Zorunlu yapılırsa sıra 3b'deki gibi: check bir kez raporlansın → ruleset → Add checks → **SonarCloud Code Analysis**.
+
+**Karar (Taha, 10 Aralık 2026):** Quality Gate şimdilik zorunlu değil; 2 PR gözlemlendi (#11, #12), Aşama 5'te tekrar
+değerlendirilecek.
 
 ### Komutlar
 ```powershell
@@ -667,6 +671,208 @@ sabit şifre (ör. connection string içinde `Password=Deneme123!`).
   tetiklemesin, gerçek sır sanılmasın).
 
 ### Henüz yok (3c)
-- Quality Gate'in ruleset'te zorunlu olması (yukarıdaki karar).
+- Quality Gate'in ruleset'te zorunlu olması: karar verildi, şimdilik hayır; Aşama 5'te tekrar bakılacak.
 - Sonar cache (`~/.sonar/cache`): birkaç saniyelik kazanç, eklenmedi.
 - Dependabot PR'ları da secret alamaz (Dependabot'un kendi secret'ları var); Dependabot eklenince ele alınacak.
+
+## 3d: GHCR (imajları paket deposuna gönderme)
+
+### Ne yaptık
+- `ci.yml`'ye ayrı bir **`publish`** job'u: main'e push ve `v*` etiketi push'unda 3 imajı GitHub Container Registry'ye
+  (GHCR) gönderir. PR'da hiç çalışmaz ("skipped").
+  - `ghcr.io/taha6734/rezervops-reservations-api`
+  - `ghcr.io/taha6734/rezervops-mail-service-api`
+  - `ghcr.io/taha6734/rezervops-frontend`
+- Giriş `GITHUB_TOKEN` ile; yeni secret yok. `packages: write` sadece bu job'da.
+- Dockerfile'lardaki base imajlar (sdk, aspnet, node, nginx) ve compose'daki postgres/mailpit digest'e sabitlendi.
+- Etiket push'unda SonarCloud koşmaz (aynı commit main'de zaten analiz edildi).
+
+### Videodaki karşılığı
+| Videoda | Projede |
+|---|---|
+| Package: derlenen çıktı paketlenir | Docker imajı (uygulama + çalışma ortamı tek paket) |
+| JFrog Artifactory (paket deposu) | GHCR: repo public olduğu için ücretsiz |
+| "Hangi sürüm nerede?" | İmaj etiketi: `sha-abc1234` (hangi commit), `0.2.0` (hangi sürüm) |
+
+3b'deki `docker` job'u "imaj derleniyor mu" sorusunu cevaplıyordu ama imaj iş bitince çöpe gidiyordu. Aşama 4'te
+kind/Argo CD imajı bir yerden **çekecek**: o yer GHCR.
+
+### publish job'u blok blok
+```yaml
+publish:
+  needs: [backend, frontend, docker]
+  if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+```
+- `needs`: üç zorunlu job yeşil değilse yayın yok. Kırık test → imaj depoya hiç girmez (videodaki "test geçmezse paket yok").
+- `if`: çift güvence. `on:` zaten PR, main push ve `v*` etiketiyle sınırlı; `if` PR'ı açıkça dışarıda bırakır.
+  PR'da job "skipped" görünür: PR CI'ında bunu görmek, "PR'da asla" kuralının kanıtı.
+
+```yaml
+  permissions:
+    contents: read
+    packages: write
+```
+- Job düzeyindeki `permissions` workflow düzeyindekini **ezer**, birleştirmez. `contents: read` yazılmasaydı checkout
+  repoyu okuyamazdı. Yazılmayan her yetki "yok" sayılır.
+
+```yaml
+  strategy:
+    matrix:
+      include:
+        - image: reservations-api
+          context: services/reservations-api
+        ...
+```
+- Aynı 5 adım üç imaj için; matrix üç ayrı job açar (`publish (frontend)` gibi), paralel koşar. Birinin kırılması
+  diğerlerini durdurmaz mı? Varsayılan `fail-fast: true`: biri kırılınca diğer koşanlar iptal edilir. Yarım yayın
+  (iki imaj yeni, biri eski) riskini azaltır ama tamamen önlemez: bitmiş olan push geri alınmaz.
+
+Adımlar:
+1. **checkout**: `persist-credentials: false`, token `.git/config`'te kalmasın.
+2. **setup-buildx-action**: BuildKit'in `docker-container` sürücüsü. Düz `docker build` `type=gha` cache'ine yazamaz.
+3. **login-action**: `ghcr.io`'ya `github.actor` + `GITHUB_TOKEN`. Token her çalışmada GitHub'ın ürettiği, iş bitince
+   geçersiz olan geçici bir anahtar; repoya ya da Secrets'a eklenen kalıcı bir şifre değil.
+4. **metadata-action**: etiketleri ve OCI label'larını üretir (aşağıda).
+5. **build-push-action**: derler, etiketler, push eder; katmanları GitHub Actions cache'ine yazar (`scope` imaj başına,
+   yoksa üç imaj aynı cache kaydını birbirinin üstüne yazar).
+
+Bütün action'lar SHA'ya sabit (3b'deki tj-actions gerekçesi), yanında sürüm yorumu.
+
+### Tradeoff: ayrı publish job'u mu, docker job'una koşullu push mu?
+| | Ayrı `publish` (seçilen) | `docker` içinde `if:`'li push adımı |
+|---|---|---|
+| Yetki | `packages: write` sadece main/etiket job'unda; PR kodu bu token'ı hiç görmez | Yetki job düzeyinde verilir: PR'da da token yazma yetkili olur; Dockerfile'daki `RUN` dahil her adım onu kullanabilir |
+| Ruleset | `docker` zorunlu check'i aynen kalır | Aynı ad, ama job'un anlamı "doğrula" + "yayınla" karışır |
+| Okunurluk | "Doğrulama" ve "yayın" ayrı satır; kırmızının kaynağı belli | Tek satır |
+| Maliyet | main'de imajlar iki kez derlenir (birkaç dakika), gha cache azaltır | Tek derleme |
+
+Seçim ayrı job: en az yetki ve zorunlu check'in anlamının değişmemesi, birkaç dakikalık ikinci derlemeden önemli.
+
+### Etiket stratejisi
+| Etiket | Ne zaman | Değişir mi | Ne için |
+|---|---|---|---|
+| `sha-abc1234` | main'e her push | **Hayır** | "Bu commit'in imajı": Aşama 4'te ortamlar bunu kullanır, rollback buna döner |
+| `main` | main'e her push | Kayar | "Son merge": elle denemek için |
+| `0.2.0` | `v0.2.0` etiketi | Hayır | Sürüm |
+| `0.2` | `v0.2.x` etiketleri | Kayar | "0.2 serisinin son yaması" |
+
+**`sha-` neden sadece main'de?** Etiket push'u aynı commit'i yeniden derler. `created` label'ı değiştiği için digest
+farklı çıkar. `sha-abc1234`'e ikinci kez yazılsaydı "değişmez" sözü bozulurdu. Bu yüzden etiket push'unda sha etiketi
+üretilmez (`enable=${{ github.ref_type == 'branch' }}`). Daha doğru yol "bir kez derle, etiketle terfi ettir"
+(`docker buildx imagetools create`): Aşama 4'e not.
+
+**`latest` kullanılmadı.**
+- Artı: `docker pull imaj` kısa; herkesin alışkanlığı.
+- Eksi: neyi işaret ettiği belirsiz (son main mi, son sürüm mü?). Kubernetes'te `latest` + `IfNotPresent` eski imajda
+  takılı kalabilir. Rollback'te "hangi sürüme dönüyorum" sorusunun cevabı yok. Sürümsüz bir imajın yanlışlıkla prod'a
+  gitmesi kolaylaşır.
+- Kayan etiket ihtiyacını `main` ve `0.2` zaten karşılıyor. metadata-action semver etiketinde `latest`'i varsayılan
+  olarak ekler; `flavor: latest=false` ile kapatıldı.
+
+### OCI label'ları
+metadata-action otomatik ekler; elle yazılmadı:
+- `org.opencontainers.image.source` = repo URL'i. GHCR paketi **bu label sayesinde repoya bağlar**: paket sayfasında
+  repo görünür, repo README'si paket sayfasına gelir.
+- `org.opencontainers.image.revision` = commit SHA (imajdan koda geri gitmek için).
+- `org.opencontainers.image.created`, `version`, `title`, `url`.
+
+### Digest sabitleme
+`FROM node:24.21.0-alpine` bile tam sabit değil: yayıncı aynı etiketi güvenlik yaması için yeniden basabilir.
+`@sha256:...` içeriğin özetidir, değişmez. Etiket insan okusun diye kalır; Docker ikisi birlikte yazılınca digest'i kullanır.
+
+| İmaj | Dosya | Not |
+|---|---|---|
+| `dotnet/sdk:10.0.401@sha256:e70c…` | 2 API Dockerfile'ı | `global.json` ile aynı SDK. `sdk:10.0`'ın digest'i farklıydı: kayan etiket gerçekten başka SDK veriyordu |
+| `dotnet/aspnet:10.0-alpine@sha256:9dd9…` | 2 API Dockerfile'ı | .NET 10.0.16, Alpine 3.24 |
+| `node:24.21.0-alpine@sha256:ebfe…` | frontend | |
+| `nginx-unprivileged:1.30.6-alpine@sha256:f511…` | frontend | |
+| `postgres:17-alpine@sha256:cc4e…` | compose | 17.12 |
+| `axllent/mailpit:v1.34.1@sha256:1c0b…` | compose | |
+
+Digest'ler çoklu mimari index digest'i (amd64 + arm64 aynı satırla çalışır). Güncellemek:
+```powershell
+docker buildx imagetools inspect mcr.microsoft.com/dotnet/aspnet:10.0-alpine   # "Digest:" satırı
+```
+Bedeli: güvenlik yamaları artık kendiliğinden gelmez; birinin digest'i güncellemesi gerekir (Dependabot: "Henüz yok").
+
+### Komutlar
+```powershell
+# Yerelde: digest'li FROM'lar çekiliyor mu, imajlar derleniyor mu
+docker build services/reservations-api
+docker build services/mail-service-api
+docker build frontend
+docker compose config --quiet; docker compose pull postgres mailpit
+```
+
+### Paketleri public yapma (Taha, ilk main push'undan sonra)
+GHCR paketleri ilk gönderimde **private** olabilir. Aşama 4'te kind'ın şifresiz çekebilmesi için public olmalı:
+1. `https://github.com/TAHA6734?tab=packages` → `rezervops-reservations-api`.
+2. Sağda **Package settings** → en altta **Danger Zone** → **Change visibility** → **Public** → paket adını yaz → onayla.
+3. Diğer iki paket için tekrar.
+
+Not: GitHub belgelerine göre public yapılan paket tekrar private yapılamaz. Paket sayfasında "rezervops" repo bağlantısı
+görünmeli (source label'ının işi).
+
+### Doğrulama (merge sonrası, sha etiketiyle)
+```powershell
+git switch main; if ($?) { git pull }
+$sha = git rev-parse --short=7 HEAD          # metadata-action'ın sha- etiketi 7 karakter
+$img = "ghcr.io/taha6734/rezervops-mail-service-api:sha-$sha"
+docker pull $img                              # private ise önce: docker login ghcr.io (read:packages yetkili PAT)
+docker image inspect $img --format '{{json .Config.Labels}}'   # source, revision (= tam commit SHA), created
+```
+Uçtan uca (derleme yok, sadece GHCR imajları): repoya girmeyen bir override dosyası, ör. `$env:TEMP\ghcr.yml`:
+```yaml
+services:
+  reservations-api: { image: "ghcr.io/taha6734/rezervops-reservations-api:sha-abc1234" }
+  mail-service-api: { image: "ghcr.io/taha6734/rezervops-mail-service-api:sha-abc1234" }
+  frontend:         { image: "ghcr.io/taha6734/rezervops-frontend:sha-abc1234" }
+```
+```powershell
+docker compose -f docker-compose.yml -f "$env:TEMP\ghcr.yml" up --no-build -d   # --no-build: build: satırları yok sayılır
+docker compose ps                                                                # hepsi healthy
+# localhost:3000'den rezervasyon → localhost:8025'te onay maili
+docker compose down
+```
+
+### Bilerek bozma deneyi: `packages: write`'ı kaldır
+`deney/` dalının PR'ı publish'i tetiklemez (PR'da asla), main'i bozmak da istemiyoruz. Güvenli yol: **ön sürüm etiketi**.
+Etiket push'u, etiketin gösterdiği commit'teki `ci.yml` ile çalışır; main'e dokunulmaz.
+```powershell
+git switch -c deney/paket-yetkisi main
+# ci.yml → publish job'undan "packages: write" satırını sil, commit
+git push -u origin deney/paket-yetkisi                    # dal push'u CI tetiklemez (push tetikleyicisi sadece main ve v*)
+git tag v0.0.0-deney.1; if ($?) { git push origin v0.0.0-deney.1 }
+```
+- **Beklenen:** backend/frontend/docker yeşil; publish'te login **geçer** (token geçerli), push **reddedilir**
+  (yazma yetkisi yok). Gerçek hata mesajı aşağıya yazılacak.
+- Ön sürüm olduğu için `0.0` etiketi üretilmez; push başarısız olacağı için paket sürümü de oluşmaz.
+- Ders: **login ≠ yetki**. Token'ın neye yazabileceğini `permissions` belirler.
+- Temizlik:
+```powershell
+git push origin --delete v0.0.0-deney.1; git tag -d v0.0.0-deney.1
+git switch main; git branch -D deney/paket-yetkisi; git push origin --delete deney/paket-yetkisi
+```
+
+### Aşama 3 kapanışı: v0.2.0
+```powershell
+git switch main; if ($?) { git pull }
+if ($?) { git tag -a v0.2.0 -m "Aşama 3: CI, SonarCloud, GHCR" }
+if ($?) { git push origin v0.2.0 }        # CI → publish: 0.2.0 ve 0.2 etiketli imajlar
+gh release create v0.2.0 --verify-tag --title "v0.2.0: Aşama 3 (CI)" --generate-notes
+```
+Sonra: Releases sayfası ve 3 paketin `0.2.0` / `0.2` etiketleri kontrol edilir. MINOR artışı: geriye uyumlu yeni
+yetenek (CI + paket), API değişmedi (bkz. `docs/git-akisi.md`, SemVer).
+
+### Gerçek sonuçlar
+(Merge, public yapma, deney ve v0.2.0 sonrası doldurulacak.)
+
+### Henüz yok (3d)
+- **Bir kez derle, terfi ettir**: etiket push'u yeniden derliyor; doğrusu `sha-` imajına `imagetools create` ile
+  `0.2.0` etiketi eklemek (aynı digest). Aşama 4'te Acceptance/Prod için önemli.
+- Dependabot: digest'leri ve action SHA'larını güncel tutan PR'lar.
+- Testcontainers'taki postgres imajı digest'e sabit değil.
+- İmaj imzalama (cosign) ve SBOM.
+- İmaj güvenlik taraması (Trivy): Aşama 5.
+- Çoklu mimari (arm64) imaj: sadece amd64 derleniyor.
+- Etiket ruleset'i: `v*` etiketleri hâlâ korumasız (silinebilir, taşınabilir).
