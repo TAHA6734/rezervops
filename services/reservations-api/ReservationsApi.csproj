@@ -15,4 +15,9 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
   </ItemGroup>
 
+  <!-- Testler regex'i ve SafeIsMatch'i doğrudan çağırabilsin; public API'ye eklenmesin -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReservationsApi.UnitTests" />
+  </ItemGroup>
+
 </Project>

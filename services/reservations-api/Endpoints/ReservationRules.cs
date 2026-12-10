@@ -7,9 +7,10 @@ namespace ReservationsApi.Endpoints;
 // POST /api/reservations'ın saf (DB/HTTP'siz) kuralları: unit test edilebilsin diye endpoint'ten ayrı.
 public static partial class ReservationRules
 {
-    // Domain parçalarında nokta yok: kalıp belirsiz değil, süre doğrusal. Timeout ikinci emniyet.
-    [GeneratedRegex(@"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$", RegexOptions.None, matchTimeoutMilliseconds: 100)]
-    private static partial Regex EmailRegex();
+    // Domain parçalarında nokta yok: kalıp belirsiz değil, süre doğrusal.
+    // \z: $ gibi sondaki satır sonunu kabul etmez. Timeout ikinci emniyet.
+    [GeneratedRegex(@"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+\z", RegexOptions.None, matchTimeoutMilliseconds: 100)]
+    internal static partial Regex EmailRegex();
 
     const int MaxEmailLength = 254; // RFC 5321 yol sınırı
 
@@ -18,7 +19,7 @@ public static partial class ReservationRules
     static bool IsValidEmail(string email) => email.Length <= MaxEmailLength && SafeIsMatch(EmailRegex(), email);
 
     // Fail closed: zaman aşımına düşen girdi "geçersiz" sayılır (400), istisna 500'e dönüşmez.
-    public static bool SafeIsMatch(Regex re, string input)
+    internal static bool SafeIsMatch(Regex re, string input)
     {
         try { return re.IsMatch(input); }
         catch (RegexMatchTimeoutException) { return false; }

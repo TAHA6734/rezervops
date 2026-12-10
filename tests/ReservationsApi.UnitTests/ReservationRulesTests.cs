@@ -56,6 +56,20 @@ public class ReservationRulesTests
         Assert.True(sw.ElapsedMilliseconds < 1000, $"{sw.ElapsedMilliseconds} ms sürdü");
     }
 
+    // Kalıbın kendisi doğrusal mı: uzunluk sınırını atlayıp regex'i doğrudan uzun kötü girdiyle çağırır.
+    // (Validate testi 254 sınırında durur; kalıp eski karesel haline dönse bile yeşil kalırdı.)
+    [Fact]
+    public void EmailRegex_uzun_kotu_girdide_dogrusal()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.DoesNotMatch(ReservationRules.EmailRegex(), "a@" + new string('.', 50_000) + "@");
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"{sw.ElapsedMilliseconds} ms sürdü");
+    }
+
+    [Fact]
+    public void EmailRegex_sondaki_satir_sonunu_kabul_etmez() => Assert.DoesNotMatch(ReservationRules.EmailRegex(), "a@b.com\n");
+
     // Catch yolunu gerçek kalıbı bozmadan denemek için bilerek timeout'a düşen bir regex: (a+)+ iç içe tekrar.
     [Fact]
     public void SafeIsMatch_timeout_false_doner_istisna_sizmaz()

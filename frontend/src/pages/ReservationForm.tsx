@@ -22,7 +22,8 @@ export function fieldForDetail(detail: string): Field | null {
 }
 
 // Sunucudaki kalıpla aynı: domain parçalarında nokta yok (doğrusal süre). 254 = RFC 5321 yol sınırı.
-const EMAIL_RE = /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$/
+// JS'te $ (m bayrağı yokken) sadece metnin sonu; .NET'teki \z ile aynı.
+export const EMAIL_RE = /^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/
 
 export function validEmail(s: string): boolean {
   return s.length <= 254 && EMAIL_RE.test(s)

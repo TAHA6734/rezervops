@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { validEmail } from './ReservationForm'
+import { EMAIL_RE, validEmail } from './ReservationForm'
 
 const email = (domainLen: number) => 'a'.repeat(64) + '@' + 'b'.repeat(domainLen) + '.com'
 
@@ -23,6 +23,13 @@ describe('validEmail', () => {
   it('uzun kötü girdi hızlı reddedilir', () => {
     const t = performance.now()
     expect(validEmail('a@' + '.'.repeat(50_000) + '@')).toBe(false)
+    expect(performance.now() - t).toBeLessThan(1000)
+  })
+
+  // Yukarıdaki test 254 sınırında durur; bu, kalıbın kendisinin doğrusal olduğunu ölçer.
+  it('kalıp uzun kötü girdide doğrusal (sınır atlanarak)', () => {
+    const t = performance.now()
+    expect(EMAIL_RE.test('a@' + '.'.repeat(50_000) + '@')).toBe(false)
     expect(performance.now() - t).toBeLessThan(1000)
   })
 })

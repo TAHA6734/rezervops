@@ -64,6 +64,15 @@ public class ReservationMailTests
         Assert.Equal([field], req.Validate().Keys);
 
     [Fact]
+    public void Eposta_254_karakter_gecerli() =>
+        Assert.Empty(Req(email: new string('a', 64) + "@" + new string('b', 185) + ".com").Validate());
+
+    // Mail servisinde Trim yok: satır sonuyla biten adres MailboxAddress'e ulaşmamalı.
+    [Fact]
+    public void Eposta_sondaki_satir_sonu_reddedilir() =>
+        Assert.Contains(nameof(ReservationMailRequest.Email), Req(email: "a@b.com\n").Validate().Keys);
+
+    [Fact]
     public void Eposta_255_karakter_reddedilir() =>
         Assert.Contains(nameof(ReservationMailRequest.Email),
             Req(email: new string('a', 64) + "@" + new string('b', 186) + ".com").Validate().Keys);
@@ -77,6 +86,20 @@ public class ReservationMailTests
         Assert.Contains(nameof(ReservationMailRequest.Email), keys);
         Assert.True(sw.ElapsedMilliseconds < 1000, $"{sw.ElapsedMilliseconds} ms sürdü");
     }
+
+    // Kalıbın kendisi doğrusal mı: uzunluk sınırını atlayıp regex'i doğrudan uzun kötü girdiyle çağırır.
+    // (Validate testi 254 sınırında durur; kalıp eski karesel haline dönse bile yeşil kalırdı.)
+    [Fact]
+    public void EmailRegex_uzun_kotu_girdide_dogrusal()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.DoesNotMatch(ReservationMailRequest.EmailRegex(), "a@" + new string('.', 50_000) + "@");
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"{sw.ElapsedMilliseconds} ms sürdü");
+    }
+
+    [Fact]
+    public void EmailRegex_sondaki_satir_sonunu_kabul_etmez() => Assert.DoesNotMatch(ReservationMailRequest.EmailRegex(), "a@b.com\n");
 
     // Catch yolunu gerçek kalıbı bozmadan denemek için bilerek timeout'a düşen bir regex: (a+)+ iç içe tekrar.
     [Fact]

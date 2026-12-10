@@ -6,14 +6,15 @@ public partial record ReservationMailRequest(
     int ReservationId, string GuestName, string Email, string HotelName, string RoomName,
     DateOnly CheckIn, DateOnly CheckOut, int Nights, decimal TotalPrice)
 {
-    // reservations-api ReservationRules ile aynı kalıp: domain parçalarında nokta yok (doğrusal süre), timeout ikinci emniyet.
-    [GeneratedRegex(@"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$", RegexOptions.None, matchTimeoutMilliseconds: 100)]
-    private static partial Regex EmailRegex();
+    // reservations-api ReservationRules ile aynı kalıp: domain parçalarında nokta yok (doğrusal süre),
+    // \z: $ gibi sondaki satır sonunu kabul etmez (burada Trim yok), timeout ikinci emniyet.
+    [GeneratedRegex(@"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+\z", RegexOptions.None, matchTimeoutMilliseconds: 100)]
+    internal static partial Regex EmailRegex();
 
     const int MaxEmailLength = 254; // RFC 5321 yol sınırı
 
     // Fail closed: zaman aşımına düşen girdi "geçersiz" sayılır (400), istisna 500'e dönüşmez.
-    public static bool SafeIsMatch(Regex re, string input)
+    internal static bool SafeIsMatch(Regex re, string input)
     {
         try { return re.IsMatch(input); }
         catch (RegexMatchTimeoutException) { return false; }
