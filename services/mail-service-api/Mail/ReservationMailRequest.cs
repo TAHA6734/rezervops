@@ -1,9 +1,24 @@
+using System.Text.RegularExpressions;
+
 namespace MailServiceApi.Mail;
 
-public record ReservationMailRequest(
+public partial record ReservationMailRequest(
     int ReservationId, string GuestName, string Email, string HotelName, string RoomName,
     DateOnly CheckIn, DateOnly CheckOut, int Nights, decimal TotalPrice)
 {
+    // reservations-api ReservationRules ile aynı kalıp: domain parçalarında nokta yok (doğrusal süre), timeout ikinci emniyet.
+    [GeneratedRegex(@"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$", RegexOptions.None, matchTimeoutMilliseconds: 100)]
+    private static partial Regex EmailRegex();
+
+    const int MaxEmailLength = 254; // RFC 5321 yol sınırı
+
+    // Fail closed: zaman aşımına düşen girdi "geçersiz" sayılır (400), istisna 500'e dönüşmez.
+    public static bool SafeIsMatch(Regex re, string input)
+    {
+        try { return re.IsMatch(input); }
+        catch (RegexMatchTimeoutException) { return false; }
+    }
+
     // Boşsa hata sözlüğü boş döner; ValidationProblem 400 ProblemDetails üretir.
     public Dictionary<string, string[]> Validate()
     {
@@ -11,7 +26,8 @@ public record ReservationMailRequest(
         if (string.IsNullOrWhiteSpace(GuestName)) e[nameof(GuestName)] = ["Misafir adı boş olamaz."];
         if (string.IsNullOrWhiteSpace(HotelName)) e[nameof(HotelName)] = ["Otel adı boş olamaz."];
         if (string.IsNullOrWhiteSpace(RoomName)) e[nameof(RoomName)] = ["Oda adı boş olamaz."];
-        if (!System.Text.RegularExpressions.Regex.IsMatch(Email ?? "", @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+        var email = Email ?? "";
+        if (email.Length > MaxEmailLength || !SafeIsMatch(EmailRegex(), email))
             e[nameof(Email)] = ["Geçerli bir e-posta adresi girin."];
         if (CheckOut <= CheckIn) e[nameof(CheckOut)] = ["Çıkış tarihi giriş tarihinden sonra olmalı."];
         if (Nights <= 0) e[nameof(Nights)] = ["Gece sayısı 0'dan büyük olmalı."];
