@@ -10,6 +10,8 @@ obj/
 *.user
 .vs/
 TestResults/
+# reportgenerator çıktısı (birleşik coverage raporu)
+/coverage/
 *.log
 
 # Node / frontend

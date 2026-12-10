@@ -8,6 +8,7 @@ Bu repoda kodun `main`'e nasıl girdiğini anlatan kurallar. `main` bir ruleset 
 |---|---|---|
 | `main` | Her zaman çalışan, birleşmiş kod. Doğrudan push yok. | `master` |
 | `features/<kisa-ad>` | Her iş kendi dalında (ör. `features/frontend`, `features/git-duzeni`). Kısa, küçük harf, tire ile. | Feature branch |
+| `deney/<kisa-ad>` | Bilerek bozma deneyi (ör. `deney/kirik-test`). Draft PR açılır, **merge edilmeden** kapatılır, dal silinir. | (yok, öğrenme için) |
 | `release/x.y` | **İleride (Aşama 4):** bir sürümü dondurup Acceptance'a göndermek için (ör. `release/1.0`). | Release dalı |
 
 Bir dal bir iş içindir. İş merge edilince dal silinir.
@@ -40,7 +41,8 @@ Videodaki "feature → review → merge" döngüsü:
 4. Taha onaylayınca push: `git push -u origin features/<kisa-ad>`
 5. GitHub'da PR aç. Açıklama [PR şablonundan](../.github/pull_request_template.md) gelir; doldur.
 6. PR'daki konuşmalar çözülünce merge et, dalı sil.
-   (Aşama 3'ten sonra CI yeşil olmadan merge düğmesi açılmayacak.)
+   CI (`backend`, `frontend`, `docker`) ruleset'te zorunlu check (ilk yeşil çalışmadan sonra eklenir): kırmızıyken merge düğmesi kilitli
+   ([asama-3.md](asama-3.md), "3b").
 
 ## Güncel main'i dala çekmek
 Videodaki "kesikli ok": sen dalda çalışırken başkasının işi `main`'e merge edildi. Kendi dalını

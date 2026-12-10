@@ -1,0 +1,150 @@
+# Aşama 3b: CI. Her PR'da ve main'e her push'ta: derle → unit + integration test → coverage eşiği.
+# Ayrıntılı anlatım: docs/asama-3.md ("3b: CI workflow").
+# DİKKAT: job adları (backend, frontend, docker) ruleset'te "required status check" olarak seçili.
+# Bir job'un adını değiştirirsen önce ruleset'i güncelle, yoksa PR'lar eski adı sonsuza dek bekler.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# En az yetki: workflow'un GITHUB_TOKEN'ı repoyu sadece okuyabilir (yazamaz, PR'a yorum atamaz).
+permissions:
+  contents: read
+
+# Aynı PR'a yeni push gelince o PR'ın eski çalışması iptal edilir. main push'larında grup çalışmaya
+# özgü (run_id): ortak grup olsaydı kuyrukta bekleyen eski çalışma yenisi gelince iptal edilirdi.
+# Böylece her merge'ün sonucu ayrı ayrı görünür.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MIN_LINE_COVERAGE: 78  # birleşik satır coverage eşiği (%); 7 Aralık 2026 ölçümü %80,8
+
+jobs:
+  backend:
+    name: backend
+    timeout-minutes: 15  # takılırsa varsayılan 360 dk beklemesin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false  # token .git/config'te kalmasın; sonraki adımlar push etmiyor
+
+      # SDK sürümü tek yerde: kökteki global.json
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # İndirilen NuGet paketleri çalışmalar arasında saklanır. Anahtar csproj'lar ve tool manifest'inin
+      # özeti: paket listesi değişince yeni anahtar → yeni cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - run: dotnet tool restore
+      - run: dotnet restore
+      - run: dotnet build -c Release --no-restore
+
+      # Kökten: RezervOps.slnx'teki 3 test projesi (unit + integration). Integration testler
+      # Testcontainers ile runner'daki Docker'da Postgres açar; ek ayar gerekmez.
+      - name: Test (unit + integration) + coverage
+        run: >
+          dotnet test -c Release --no-build
+          --collect:"XPlat Code Coverage"
+          --logger trx
+          --results-directory TestResults
+
+      # Ayrı coverage dosyalarını tek rapora birleştirir. Migrations (EF'in ürettiği kod) ve obj/
+      # (Regex source generator çıktısı) yüzdeyi şişirdiği için hariç.
+      - name: Coverage raporu
+        if: ${{ !cancelled() }}
+        run: >
+          dotnet reportgenerator
+          -reports:"TestResults/*/coverage.cobertura.xml"
+          -targetdir:coverage
+          -reporttypes:"MarkdownSummaryGithub;Cobertura"
+          -assemblyfilters:"+ReservationsApi;+MailServiceApi"
+          -filefilters:"-**/Migrations/**;-**/obj/**"
+
+      # Build kırılınca rapor oluşmaz; bu adım ikinci, yanıltıcı bir hata vermesin diye dosya yoksa atlanır.
+      - name: Job summary
+        if: ${{ !cancelled() && hashFiles('coverage/SummaryGithub.md') != '' }}
+        run: cat coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      # ReportGenerator'ın kendi eşik parametresi ücretsiz sürümde yok (bilinmeyen parametre deyip exit 0
+      # veriyor), bu yüzden birleşik raporun line-rate değeri burada karşılaştırılır.
+      - name: Coverage eşiği
+        run: |
+          root=$(grep -o '<coverage [^>]*>' coverage/Cobertura.xml | head -1 || true)
+          rate=$(echo "$root" | grep -o 'line-rate="[0-9.]*"' | grep -o '[0-9.]*' || true)
+          valid=$(echo "$root" | grep -o 'lines-valid="[0-9]*"' | grep -o '[0-9]*' || true)
+          if [ -z "$rate" ] || [ -z "$valid" ]; then
+            echo "::error::coverage/Cobertura.xml yok ya da line-rate okunamadı"
+            exit 1
+          fi
+          # Filtre hiçbir projeyi yakalamazsa rapor 0 satırla line-rate=1 yazabilir: yanlış yeşil olmasın
+          if [ "$valid" -eq 0 ]; then
+            echo "::error::Raporda ölçülen satır yok (lines-valid=0); assemblyfilters projeleri yakalıyor mu?"
+            exit 1
+          fi
+          pct=$(awk -v r="$rate" 'BEGIN { printf "%.1f", r * 100 }')
+          echo "Birleşik satır coverage: %$pct, eşik: %$MIN_LINE_COVERAGE" | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! awk -v r="$rate" -v m="$MIN_LINE_COVERAGE" 'BEGIN { exit !(r * 100 >= m) }'; then
+            echo "::error::Coverage %$pct, eşik %$MIN_LINE_COVERAGE altında"
+            exit 1
+          fi
+
+      # Test sonuçları (.trx) ve coverage raporu indirilebilir dosya olarak saklanır; test kırmızıyken de.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: backend-test-sonuclari
+          path: |
+            TestResults/**/*.trx
+            coverage/
+          retention-days: 14
+
+  frontend:
+    name: frontend
+    timeout-minutes: 10  # takılırsa varsayılan 360 dk beklemesin
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node sürümü frontend/Dockerfile'daki node:24.21.0 ile aynı. cache: npm, ~/.npm'i
+      # package-lock.json'ın özetiyle saklar.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci         # lock dosyasına birebir uyar
+      - run: npm test       # Vitest
+      - run: npm run build  # tsc tip kontrolü + vite build
+
+  # Üç imajın derlendiğini doğrular. Push yok (GHCR: Aşama 3d).
+  # needs: testler kırmızıysa imaj derlemeye dakika harcanmaz; bu job "skipped" olur.
+  docker:
+    name: docker
+    timeout-minutes: 15  # takılırsa varsayılan 360 dk beklemesin
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build services/reservations-api
+      - run: docker build services/mail-service-api
+      - run: docker build frontend
