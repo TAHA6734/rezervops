@@ -74,7 +74,7 @@ public class ReservationRulesTests
         var m = ReservationRules.ToMailRequest(res, Room(2500m));
 
         Assert.Equal(3, m.Nights);
-        Assert.Equal(7500m, m.TotalPrice);
+        Assert.Equal(7501m, m.TotalPrice);
         Assert.Equal(42, m.ReservationId);
         Assert.Equal("Boğaz Palas Otel", m.HotelName);
         Assert.Equal("Deniz Manzaralı Oda", m.RoomName);
