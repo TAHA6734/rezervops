@@ -922,7 +922,54 @@ Sonra: Releases sayfası ve 3 paketin `0.2.0` / `0.2` etiketleri kontrol edilir.
 yetenek (CI + paket), API değişmedi (bkz. `docs/git-akisi.md`, SemVer).
 
 ### Gerçek sonuçlar
-(Merge, public yapma, deney, ruleset ve v0.2.0 sonrası doldurulacak.)
+
+#### İlk yayın (PR #13 merge'ü, `815341f`, 10 Aralık 2026)
+- main çalışması yeşil: backend, frontend, docker, sonarcloud ve `publish` (3 satır).
+- GHCR'da üç paket, her birinde `main` ve `sha-815341f` etiketleri.
+- **Paketler public geldi.** Planda "ilk gönderimde private olabilir" demiştik; public repodan `GITHUB_TOKEN` ile
+  gönderilen paketler repo görünürlüğünü aldı. Kanıt: `docker logout ghcr.io` sonrası, giriş yapmadan
+  `docker pull ghcr.io/taha6734/rezervops-mail-service-api:sha-815341f` çalıştı. Anonim token ile manifest isteği de
+  üç paket için HTTP 200 verdi. "1-2. Paketleri public yapma" adımına gerek kalmadı.
+- **Label'lar doğru** (`docker image inspect`):
+  - `org.opencontainers.image.source` = `https://github.com/TAHA6734/rezervops`
+  - `org.opencontainers.image.revision` = `815341fb00e35d77ca471670cc0031679ac19933` (tam commit)
+  - `org.opencontainers.image.created` = `2026-12-10T18:05:38.109Z`, `version` = `main`
+- **`unknown/unknown` = provenance:** `docker buildx imagetools inspect` imajın index'inde iki manifest gösterdi:
+  `linux/amd64` (imajın kendisi) ve `unknown/unknown`. İkincisinin annotation'ı
+  `vnd.docker.reference.type: attestation-manifest`, yani ikinci bir mimari değil, provenance kaydı.
+- **`main` ve `sha-815341f` aynı digest:** frontend için ikisi de `sha256:3cfa6ff15f85…`.
+- **Uçtan uca (Taha):** GHCR imajlarıyla override dosyası + `docker compose … pull` + `up --no-build -d`: servisler
+  ayağa kalktı, tarayıcıdan rezervasyon yapıldı, onay maili Mailpit'te göründü. Yerelde hiçbir şey derlenmedi:
+  çalışan imajlar CI'ın ürettiğinin aynısı.
+
+#### Bozma deneyi: `packages: write` yok (`v0.0.0-deney.1`, commit `6fd50d9`)
+Deney commit'i `deney/paket-yetkisi` dalındaydı, main'e hiçbir şey gitmedi. CI'ı etiket push'u başlattı.
+
+| Job | Sonuç | Not |
+|---|---|---|
+| backend / frontend / docker | yeşil | Deney sadece publish'i ilgilendiriyor |
+| sonarcloud | **skipped** | Etiket push'unda koşmaz (`if: github.ref == 'refs/heads/main' …`) |
+| publish (reservations-api) | **kırmızı** | login **geçti**, build-push push'ta **reddedildi** |
+| publish (frontend), publish (mail-service-api) | cancelled | `fail-fast`: ilk kırmızı diğer ikisini iptal etti |
+
+Job'un başındaki "GITHUB_TOKEN Permissions" grubu token'ın gerçek yetkisini gösterdi: `Contents: read`, `Metadata: read`.
+`Packages` yok.
+
+Hata mesajı (aynen):
+```text
+##[error]buildx failed with: failed to build: failed to solve: failed to push ghcr.io/taha6734/rezervops-reservations-api:0.0.0-deney.1: denied: installation not allowed to Write organization package
+```
+- İmaj derlendi, sadece push reddedildi: kırık olan yetki, kod değil.
+- Mesajda "organization package" geçiyor ama paket kullanıcıya ait. GHCR'ın genel ret mesajı; asıl bilgi
+  `denied` + "not allowed to Write".
+- **GHCR'da iz yok:** üç pakette de `0.0.0-deney.1` manifest isteği HTTP 404 verdi, etiket listesi sadece
+  `["main","sha-815341f"]`.
+- **Temizlik:** etiket ve dal uzaktan ve yerelden silindi. `git ls-remote origin` çıktısında `deney` geçen satır yok.
+
+**Ders: login ≠ yazma yetkisi.** `docker login` sadece "bu token geçerli mi" diye sorar ve geçerliyse kapıyı açar.
+Token'ın neye yazabileceğine `permissions` bloğu karar verir, ve bu karar push anında devreye girer. Yetki eksikse
+pipeline login'de değil, ilk yazma denemesinde kırılır. Bu yüzden `packages: write` sadece publish job'unda:
+diğer job'ların token'ı aynı push'u denese aynı `denied` hatasını alırdı.
 
 ### Henüz yok (3d)
 - **Bir kez derle, terfi ettir**: etiket push'u yeniden derliyor; doğrusu `sha-` imajına `imagetools create` ile
@@ -933,3 +980,5 @@ yetenek (CI + paket), API değişmedi (bkz. `docs/git-akisi.md`, SemVer).
 - İmaj imzalama (cosign) ve SBOM.
 - İmaj güvenlik taraması (Trivy): Aşama 5.
 - Çoklu mimari (arm64) imaj: sadece amd64 derleniyor.
+- `org.opencontainers.image.title` üç imajda da `rezervops` (metadata-action repo adını kullanıyor). İmaj adı yazılabilir:
+  metadata-action'a `labels: org.opencontainers.image.title=rezervops-${{ matrix.image }}`. Zorunlu değil, şimdilik dokunulmadı.
