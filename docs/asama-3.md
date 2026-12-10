@@ -253,9 +253,10 @@ edilebilsin diye). Biz push etmiyoruz; token diskte kalmasın.
 
 **`needs: [backend, frontend]`** (docker job'u): bu job, ikisi de başarılı bitince başlar. Biri kırmızıysa docker job'u hiç
 çalışmaz ("skipped"). Bedeli: toplam süre uzar (önce testler, sonra imajlar). Kazancı: kırık kodun imajı için dakika harcanmaz.
-"skipped" job'un PR'da ve ruleset'te nasıl göründüğü 1. bozma deneyinde gözlenecek (aşağıda). Kilit, kırmızı olan job'un
-kendisinden gelir: `backend` kırılırsa `backend`, `frontend` kırılırsa `frontend` zorunlu check olarak merge'ü engeller.
-`docker`'ın "skipped" hâlinin kilide katkısı deneyde görülecek.
+Kilit, kırmızı olan job'un kendisinden gelir: `backend` kırılırsa `backend`, `frontend` kırılırsa `frontend` zorunlu
+check olarak merge'ü engeller. **Deneyde görüldü:** "skipped" `docker` zorunlu olsa bile kilide katkı yapmaz, GitHub onu
+geçmiş sayar. `backend` ve `frontend`'in de zorunlu olması bu yüzden şart
+([Deney 1 sonucu](#deney-1-sonucu-pr-8-10-aralık-2026)).
 
 **SHA sabitleme**: `uses: actions/checkout@3d3c42e...b1 # v7.0.1`. `@v7` gibi bir etiket (tag) **taşınabilir**: action'ın
 sahibi (ya da hesabını ele geçiren biri) etiketi başka bir commit'e çevirebilir; bir sonraki çalışmada o kod bizim
@@ -346,20 +347,82 @@ git switch main; if ($?) { git pull }; if ($?) { git switch -c deney/<ad> }
 git push -u origin deney/<ad>
 gh pr create --draft --base main --title "DENEY: <ad> (merge edilmeyecek)" --body "Bozma deneyi, merge edilmeyecek."
 # CI kırmızı + merge düğmesi kilitli → ekran görüntüsü
-gh pr close <no> --delete-branch                 # merge etmeden kapat, uzaktaki dalı sil
-git switch main; git branch -D deney/<ad>        # yerel dalı sil (-D: merge edilmemiş dal)
+gh pr close <no> --delete-branch                 # merge etmeden kapat; uzak VE yerel dalı siler, main'e geçer
+git branch --list 'deney/*'; git ls-remote --heads origin 'deney/*'   # kontrol: ikisi de boş olmalı
 ```
 `deney/` öneki dalın iş değil deney olduğunu gösterir ([git-akisi.md](git-akisi.md)). Draft PR yanlışlıkla merge edilemez.
 
 1. **`deney/kirik-test`**: `tests/ReservationsApi.UnitTests`'te `ToMailRequest_gece_ve_tutar` beklenen tutarını 1 artır.
-   Beklenen: `backend` kırmızı, log'da ve `.trx` artifact'ında testin adı; merge düğmesi kilitli.
-   Gözlenecek: `docker` job'u (needs yüzünden çalışmaz) PR'da ve ruleset açısından nasıl görünüyor. Gerçek sonuç buraya yazılacak.
 2. **`deney/coverage-dusuk`**: `RezervOps.slnx`'ten `ReservationsApi.IntegrationTests` satırını sil. Beklenen: kalan tüm
    testler **yeşil**, ama ReservationsApi'nin büyük kısmı kapsanmaz → birleşik coverage %78'in çok altına düşer →
-   "Coverage eşiği" adımı kırmızı. Ders: "testler yeşil" ≠ "yeterince test edildi".
+   "Coverage eşiği" adımı kırmızı.
+
+#### Deney 1 sonucu (PR #8, 10 Aralık 2026)
+`ToMailRequest_gece_ve_tutar` beklenen tutar 7500 → 7501.
+
+| Job | Sonuç | Süre |
+|---|---|---|
+| `backend` | ❌ failure | 53 sn |
+| `frontend` | ✅ success | 22 sn |
+| `docker` | ⊘ skipped (`needs` yüzünden hiç başlamadı, adımı yok) | 0 |
+
+Log (kısaltılmış):
+```
+Failed ReservationsApi.UnitTests.ReservationRulesTests.ToMailRequest_gece_ve_tutar [64 ms]
+  Assert.Equal() Failure: Values differ
+  Expected: 7501
+  Actual:   7500
+Failed!  - Failed: 1, Passed: 17, Total: 18 - ReservationsApi.UnitTests.dll
+Passed!  - 12/12 MailServiceApi.UnitTests, 19/19 ReservationsApi.IntegrationTests
+```
+- `dotnet test` bir projede hata olunca durmaz; diğer iki test projesi de koştu.
+- backend içinde: test adımı kırmızı olduktan sonra `Coverage raporu`, `Job summary` ve artifact yükleme yine çalıştı
+  (`if: !cancelled()`; `Job summary` ek olarak rapor dosyası varsa); `Coverage eşiği` atlandı (onda `if` yok). Yukarıdaki tasarım doğrulandı.
+- Merge kutusu: **"Some checks were not successful — 1 failing, 1 skipped, 1 successful"**. `backend` ❌ Required,
+  `docker` ⊘ Skipped Required (nötr gri ikon, kırmızı değil), `frontend` ✓ Required. Merge düğmesi gri.
+  `gh pr view`: `mergeStateStatus: BLOCKED`, `mergeable: MERGEABLE` (çakışma yok, engel check).
+- **Kilidi koyan `backend`. Skipped `docker` kilide katkı yapmıyor**: GitHub, `needs`/`if` yüzünden atlanan job'u
+  zorunlu check olarak geçmiş sayar. `docker` tek başına zorunlu olsaydı testler kırıkken PR geçebilirdi.
+- İlk yüklemede "Checks cannot be loaded right now" göründü ama merge düğmesi yine gri kaldı: GitHub check durumunu
+  okuyamayınca merge'e izin vermiyor (**fail closed**). Güvenlik kontrolünde doğru varsayılan budur.
+- Draft PR'da merge kutusunda "Merge" yerine "Ready for review" düğmesi var. Kilitli Merge düğmesini görmek için PR
+  geçici olarak `gh pr ready 8` ile ready yapıldı (ilk denemede GitHub 504 döndü, ikincide geçti), sonra merge edilmeden kapatıldı.
+
+#### Deney 2 sonucu (PR #9, 10 Aralık 2026)
+| Job | Sonuç | Süre |
+|---|---|---|
+| `backend` | ❌ failure | 29 sn (Deney 1'de 53 sn: integration testleri ve Testcontainers hiç çalışmadı) |
+| `frontend` | ✅ success | 12 sn |
+| `docker` | ⊘ skipped | 0 |
+
+PR listesinde #9 **"❌ 2/3"** gösterdi: sayaçta `frontend` ve skipped `docker` "geçti" olarak sayılıyor, yalnızca
+`backend` kırmızı. Deney 1'deki gözlemin (skipped = geçti) liste görünümündeki karşılığı.
+
+backend adımları: `Test (unit + integration) + coverage` ✅ (**30/30 test yeşil**: 18 ReservationsApi.UnitTests +
+12 MailServiceApi.UnitTests; integration satırı hiç yok), `Coverage raporu` ✅, `Job summary` ✅, `Coverage eşiği` ❌:
+```
+##[error]Coverage %24.6, eşik %78 altında
+```
+Artifact'taki raporun (`backend-test-sonuclari/coverage`) satır dökümü:
+
+| | Normal (3a ölçümü) | Integration'sız |
+|---|---|---|
+| ReservationsApi | %95,7 (205/214) | **%13,5 (29/214)** |
+| MailServiceApi | %48,4 (48/99) | %48,4 (48/99) |
+| **Birleşik** | **%80,8 (253/313)** | **%24,6 (77/313)** |
+
+Yüzdeler ReportGenerator'ın gösterdiği gibi: yuvarlamaz, aşağı keser (29/214 = %13,55 → %13,5; 205/214 = %95,79 → %95,7).
+Branch coverage %50 (26/52). MailServiceApi değişmedi (integration projesi onu test etmiyor). ReservationsApi'de
+endpoint'ler, EF ve mail istemcisi sadece integration testlerinde çalışıyor; unit testler neredeyse yalnız `ReservationRules`'ı kapsıyor.
+
+**Ders: "testler yeşil" ≠ "yeterince test edildi".** 30 testin hepsi geçti ama kodun dörtte üçü hiç çalıştırılmadı.
+Sadece "Test" adımına bakan biri bunu görmezdi; kırmızıyı eşik adımı verdi. Tahmin "%78'in çok altı" idi; gerçek düşüş
+(%80,8 → %24,6) beklenenden de sert.
 
 ### Gerçek sonuçlar
-PR açılıp ilk çalışma bitince doldurulacak: job süreleri, job summary ekran görüntüsü, check adları.
+CI ilk kez PR #7'de (`features/ci`) yeşil çalıştı ve merge edildi; ardından `backend`, `frontend`, `docker` ruleset'e
+zorunlu check olarak eklendi. Kırmızı tarafın gerçek davranışı (job süreleri, check adları, merge kutusu, coverage
+eşiği) yukarıdaki [Deney 1](#deney-1-sonucu-pr-8-10-aralık-2026) ve [Deney 2](#deney-2-sonucu-pr-9-10-aralık-2026) sonuçlarında.
 
 ### Henüz yok (3b)
 - Dependabot (pinlenmiş SHA'ları güncel tutan PR'lar açar): ayrı karar.
