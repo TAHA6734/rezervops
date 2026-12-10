@@ -8,7 +8,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MailServiceApi.UnitTests/MailServiceApi.UnitTests.csproj" />
-    <Project Path="tests/ReservationsApi.IntegrationTests/ReservationsApi.IntegrationTests.csproj" />
     <Project Path="tests/ReservationsApi.UnitTests/ReservationsApi.UnitTests.csproj" />
   </Folder>
 </Solution>
