@@ -255,8 +255,8 @@ edilebilsin diye). Biz push etmiyoruz; token diskte kalmasın.
 çalışmaz ("skipped"). Bedeli: toplam süre uzar (önce testler, sonra imajlar). Kazancı: kırık kodun imajı için dakika harcanmaz.
 Kilit, kırmızı olan job'un kendisinden gelir: `backend` kırılırsa `backend`, `frontend` kırılırsa `frontend` zorunlu
 check olarak merge'ü engeller. **Deneyde görüldü:** "skipped" `docker` zorunlu olsa bile kilide katkı yapmaz, GitHub onu
-geçmiş sayar (ayrıntı aşağıda, Deney 1). Yani `docker` tek başına zorunlu olsaydı testler kırıkken PR geçebilirdi;
-`backend` ve `frontend`'in de zorunlu olması bu yüzden şart.
+geçmiş sayar. `backend` ve `frontend`'in de zorunlu olması bu yüzden şart
+([Deney 1 sonucu](#deney-1-sonucu-pr-8-10-aralık-2026)).
 
 **SHA sabitleme**: `uses: actions/checkout@3d3c42e...b1 # v7.0.1`. `@v7` gibi bir etiket (tag) **taşınabilir**: action'ın
 sahibi (ya da hesabını ele geçiren biri) etiketi başka bir commit'e çevirebilir; bir sonraki çalışmada o kod bizim
@@ -383,8 +383,6 @@ Passed!  - 12/12 MailServiceApi.UnitTests, 19/19 ReservationsApi.IntegrationTest
   `gh pr view`: `mergeStateStatus: BLOCKED`, `mergeable: MERGEABLE` (çakışma yok, engel check).
 - **Kilidi koyan `backend`. Skipped `docker` kilide katkı yapmıyor**: GitHub, `needs`/`if` yüzünden atlanan job'u
   zorunlu check olarak geçmiş sayar. `docker` tek başına zorunlu olsaydı testler kırıkken PR geçebilirdi.
-- PR listesinde de aynı şey görünür: Deney 2'nin PR'ı (#9, aynı tablo) listede **"❌ 2/3"** gösterdi. Sayaçta
-  `frontend` ve skipped `docker` "geçti" olarak sayılıyor; yalnızca `backend` kırmızı.
 - İlk yüklemede "Checks cannot be loaded right now" göründü ama merge düğmesi yine gri kaldı: GitHub check durumunu
   okuyamayınca merge'e izin vermiyor (**fail closed**). Güvenlik kontrolünde doğru varsayılan budur.
 - Draft PR'da merge kutusunda "Merge" yerine "Ready for review" düğmesi var. Kilitli Merge düğmesini görmek için PR
@@ -396,6 +394,9 @@ Passed!  - 12/12 MailServiceApi.UnitTests, 19/19 ReservationsApi.IntegrationTest
 | `backend` | ❌ failure | 29 sn (Deney 1'de 53 sn: integration testleri ve Testcontainers hiç çalışmadı) |
 | `frontend` | ✅ success | 12 sn |
 | `docker` | ⊘ skipped | 0 |
+
+PR listesinde #9 **"❌ 2/3"** gösterdi: sayaçta `frontend` ve skipped `docker` "geçti" olarak sayılıyor, yalnızca
+`backend` kırmızı. Deney 1'deki gözlemin (skipped = geçti) liste görünümündeki karşılığı.
 
 backend adımları: `Test (unit + integration) + coverage` ✅ (**30/30 test yeşil**: 18 ReservationsApi.UnitTests +
 12 MailServiceApi.UnitTests; integration satırı hiç yok), `Coverage raporu` ✅, `Job summary` ✅, `Coverage eşiği` ❌:
@@ -419,7 +420,9 @@ Sadece "Test" adımına bakan biri bunu görmezdi; kırmızıyı eşik adımı v
 (%80,8 → %24,6) beklenenden de sert.
 
 ### Gerçek sonuçlar
-PR açılıp ilk çalışma bitince doldurulacak: job süreleri, job summary ekran görüntüsü, check adları.
+CI ilk kez PR #7'de (`features/ci`) yeşil çalıştı ve merge edildi; ardından `backend`, `frontend`, `docker` ruleset'e
+zorunlu check olarak eklendi. Kırmızı tarafın gerçek davranışı (job süreleri, check adları, merge kutusu, coverage
+eşiği) yukarıdaki [Deney 1](#deney-1-sonucu-pr-8-10-aralık-2026) ve [Deney 2](#deney-2-sonucu-pr-9-10-aralık-2026) sonuçlarında.
 
 ### Henüz yok (3b)
 - Dependabot (pinlenmiş SHA'ları güncel tutan PR'lar açar): ayrı karar.

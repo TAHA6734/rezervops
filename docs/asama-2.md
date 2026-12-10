@@ -30,7 +30,7 @@ Değerler `gh api repos/TAHA6734/rezervops/rulesets/28956865` çıktısından al
 | Require approval of the most recent push | kapalı | Onay zorunlu olmadığı için anlamı yok. |
 | Require conversation resolution | açık | Kod satırına yazılmış review yorumları "Resolve" edilmeden merge edilemez. PR'ın altındaki normal yorumları kilitlemez; tek kişilik projede yorumu Taha kendisi de çözebilir. |
 | İzin verilen merge yöntemleri | merge, squash, rebase | Şimdilik hepsi açık. Bu projede merge commit kullanıyoruz (PR #1–#4 öyle). |
-| Require status checks to pass | **yok** | Henüz CI yok. Aşama 3'te açılacak (aşağıda). |
+| Require status checks to pass | **yok** (Aşama 3b'de açıldı, bkz. [asama-3.md](asama-3.md)) | Henüz CI yok. Aşama 3'te açılacak (aşağıda). |
 
 API çıktısında ayrıca `require_extra_approval_for_unattributed_changes: true` alanı var. Arayüzdeki karşılığı
 (Aşama 3'te doğrulandı): **"Require an additional approval for unattributed Copilot pull requests"**. Copilot'un açtığı
