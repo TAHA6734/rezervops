@@ -10,7 +10,7 @@ namespace ReservationsApi.IntegrationTests;
 // HTTP → endpoint → EF Core → gerçek Postgres. xUnit her test için yeni sınıf örneği yaratır; fixture ortaktır.
 // Tüm DB testleri "db" collection'ında: aynı collection seri çalışır, testler birbirinin verisini görmez.
 [Collection("db")]
-public class ReservationApiTests(ApiFixture fx) : IAsyncLifetime
+public sealed class ReservationApiTests(ApiFixture fx) : IAsyncLifetime
 {
     readonly HttpClient _http = fx.Client;
 
