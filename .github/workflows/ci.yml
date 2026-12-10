@@ -57,6 +57,7 @@ jobs:
       - name: Test (unit + integration) + coverage
         run: >
           dotnet test -c Release --no-build
+          --settings coverage.runsettings
           --collect:"XPlat Code Coverage"
           --logger trx
           --results-directory TestResults
@@ -197,13 +198,13 @@ jobs:
         id: build
         run: dotnet build -c Release
 
-      # SonarCloud C# için Cobertura okumaz; coverlet'ten opencover formatı istenir.
+      # SonarCloud C# için Cobertura okumaz; coverage.runsettings coverlet'e opencover da yazdırır.
       - name: Test + coverage (opencover)
         run: >
           dotnet test -c Release --no-build
+          --settings coverage.runsettings
           --collect:"XPlat Code Coverage"
           --results-directory TestResults
-          -- DataCollectionRunSettings.DataCollector.Configuration.Format=opencover
 
       # Frontend coverage (Vitest → frontend/coverage/lcov.info). Node sürümü frontend job'uyla aynı.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
