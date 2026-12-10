@@ -179,6 +179,7 @@ jobs:
       # Token sadece env'den kabuğa girer; YAML'a gömülmez. GitHub log'da *** ile maskeler.
       # scanAll: csproj dışındaki dosyalar da (frontend TS, Dockerfile, YAML) analiz edilsin.
       - name: Sonar begin
+        id: begin
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: >
@@ -190,9 +191,11 @@ jobs:
           /d:sonar.scanner.scanAll=true
           /d:sonar.cs.opencover.reportsPaths="TestResults/*/coverage.opencover.xml"
           /d:sonar.javascript.lcov.reportPaths="frontend/coverage/lcov.info"
-          /d:sonar.exclusions="**/Migrations/**"
+          /d:sonar.exclusions="**/Migrations/**,frontend/coverage/**,**/TestResults/**"
 
-      - run: dotnet build -c Release
+      - name: Build
+        id: build
+        run: dotnet build -c Release
 
       # SonarCloud C# için Cobertura okumaz; coverlet'ten opencover formatı istenir.
       - name: Test + coverage (opencover)
@@ -204,21 +207,21 @@ jobs:
 
       # Frontend coverage (Vitest → frontend/coverage/lcov.info). Node sürümü frontend job'uyla aynı.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.begin.outcome == 'success' && steps.build.outcome == 'success' }}
         with:
           node-version: 24.21.0
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Frontend test + coverage (lcov)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.begin.outcome == 'success' && steps.build.outcome == 'success' }}
         working-directory: frontend
         run: |
           npm ci
           npx vitest run --coverage
 
-      # Test kırmızı olsa da analiz gönderilsin. Token end'e de verilir: scanner onu diske yazmaz.
+      # Test kırmızı olsa da analiz gönderilsin; begin ya da build kırıksa gönderilmez (asıl hatayı gölgelemesin). Token end'e de verilir: scanner onu diske yazmaz.
       - name: Sonar end
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.begin.outcome == 'success' && steps.build.outcome == 'success' }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
