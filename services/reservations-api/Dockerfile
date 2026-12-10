@@ -15,8 +15,7 @@ COPY . .
 RUN dotnet publish -c Release -o /app --no-restore
 
 # --- 2. AŞAMA: çalışma imajı (SDK yok, sadece runtime; alpine = küçük) ---
-# .NET 10.0.16, Alpine 3.24 (10 Aralık 2026 digest'i)
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine@sha256:9dd98219c969bce690111b002347724bbcb903c4604ec3bd09b452ed640b816a AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-alpine3.24@sha256:9dd98219c969bce690111b002347724bbcb903c4604ec3bd09b452ed640b816a AS final
 WORKDIR /app
 
 # Sadece yayınlanmış çıktıyı al; SDK, kaynak kod ve ara dosyalar imaja girmez

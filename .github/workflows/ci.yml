@@ -11,7 +11,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    tags: ['v*']   # sürüm etiketi (v0.2.0): publish semver etiketli imaj yayınlar
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']   # sürüm etiketi (v0.2.0, v0.0.0-deney.1); v-test gibi semver olmayan tetiklemez
 
 # En az yetki: workflow'un GITHUB_TOKEN'ı repoyu sadece okuyabilir (yazamaz, PR'a yorum atamaz).
 permissions:
@@ -163,6 +163,12 @@ jobs:
     needs: [backend, frontend, docker]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
+    # Aynı imaj + aynı ref için publish'ler sırayla: art arda iki merge'de eski olan sonra bitip :main'i geri çekemez.
+    # cancel-in-progress: false → koşan push yarıda kesilmez; kuyrukta bekleyen eski çalışma yenisiyle değiştirilir.
+    # Bedeli: art arda 3 merge'de ortadakinin sha- imajı hiç yayınlanmayabilir (docs/asama-3.md, "3d").
+    concurrency:
+      group: publish-${{ matrix.image }}-${{ github.ref }}
+      cancel-in-progress: false
     # Job düzeyindeki permissions workflow düzeyini EZER (birleştirmez): contents: read burada tekrar yazılmalı.
     permissions:
       contents: read    # checkout
@@ -226,7 +232,8 @@ jobs:
     timeout-minutes: 20  # build + testler backend'deki gibi yeniden koşuyor, üstüne analiz
     runs-on: ubuntu-latest
     # Fork'tan gelen PR'da secret yok: job hiç başlamaz ("skipped"), kırmızı olmaz.
-    # Etiket push'unda da koşmaz: aynı commit main'de zaten analiz edildi (etiket SonarCloud'da ayrı dal olmasın).
+    # Etiket push'unda da koşmaz: sürüm etiketi main'deki bir commit'e konur, o commit main push'unda analiz edildi
+    # (etiket SonarCloud'da ayrı dal olmasın).
     if: github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
