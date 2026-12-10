@@ -471,6 +471,7 @@ karşılaştırılır.)
 değişen satırlar) ve her satırın yazarını `git blame` ile bulur; bunun için tüm geçmiş lazım.
 
 **setup-dotnet + cache + `dotnet tool restore`**: backend job'uyla aynı (aynı SHA'lar, aynı NuGet cache anahtarı).
+İki job aynı anahtara aynı anda yazmaya çalışınca ikincisi "Unable to reserve cache" uyarısı alır: zararsız, cache'i biri yazar.
 
 **`Sonar begin`**: scanner'ı hazırlar ve MSBuild'e takılır; sonraki `dotnet build` sırasında analizciler derleyiciyle birlikte çalışır.
 - `/k` project key, `/o` organization, `sonar.host.url` SonarCloud adresi.
@@ -479,22 +480,31 @@ değişen satırlar) ve her satırın yazarını `git blame` ile bulur; bunun i�
   `sonar.verbose` bu yüzden açılmadı (ayrıntılı log'a ayar dökümü düşer).
 - `sonar.scanner.scanAll=true`: .NET scanner normalde sadece csproj'lerin içindeki dosyalara bakar. Bu ayar repo kökündeki
   diğer dosyaları da (frontend TS/CSS/HTML, Dockerfile'lar, workflow ve compose YAML'ları) analize katar. `.gitignore`'dakiler
-  (`node_modules`, `dist`, `bin`, `obj`) git üzerinden dışarıda kalır. Yeni sürümlerde varsayılan açık olabilir; açıkça yazıldı.
+  (`node_modules`, `dist`, `bin`, `obj`) git üzerinden dışarıda kalmalı; ilk analizde SonarCloud'un "Code" sekmesinden
+  doğrulanacak. Varsayılan değere güvenmek yerine açıkça yazıldı: scanner sürümü değişse de davranış aynı kalsın.
 - `sonar.cs.opencover.reportsPaths`: C# coverage dosyaları. `sonar.javascript.lcov.reportPaths`: frontend coverage.
-- `sonar.exclusions="**/Migrations/**"`: EF'in ürettiği kod analiz edilmez (backend coverage eşiğindeki filtreyle aynı mantık).
+- `sonar.exclusions`: `**/Migrations/**` (EF'in ürettiği kod; backend coverage eşiğindeki filtreyle aynı mantık) ve
+  coverage çıktıları (`frontend/coverage/**`, `**/TestResults/**`): scanAll bunları kaynak kod sanmasın.
 
-**`dotnet build`**: begin'den sonra; analiz bu adımda olur.
+**`Build`** (`id: build`): begin'den sonra; analiz bu adımda olur.
 
 **`Test + coverage (opencover)`**: SonarCloud C# coverage'ı için Cobertura okumuyor; coverlet'e
 `-- DataCollectionRunSettings...Format=opencover` ile opencover formatı yazdırılır. Backend job'u değişmedi (Cobertura +
 ReportGenerator + %78 eşiği aynen).
 
-**setup-node + `Frontend test + coverage (lcov)`**: `npx vitest run --coverage` → `frontend/coverage/lcov.info`. `vite.config.ts`'teki
-`projectRoot: '..'` yolları repo köküne göre yazdırır (`SF:frontend/src/format.ts`); SonarCloud dosyaları böyle eşleştirir.
+**setup-node + `Frontend test + coverage (lcov)`**: `npx vitest run --coverage` → `frontend/coverage/lcov.info`. `vite.config.ts`'te:
+- `lcovonly`: sadece `lcov.info` (düz `lcov` yanına JS dosyalı bir HTML rapor da yazar; analize karışmasın). `text`: terminale tablo.
+- `projectRoot: '..'`: yollar repo köküne göre yazılır (`SF:frontend/src/format.ts`); SonarCloud dosyaları böyle eşleştirir.
+- `include: ['src/**']`: testi hiç olmayan dosyalar da raporda %0 görünür. Yoksa sadece testlerin yüklediği dosyalar sayılır ve
+  coverage olduğundan iyi çıkar (yerelde: %11,7 satır, 18 dosya).
 (`defineConfig` bu yüzden `vitest/config`'ten geliyor: Vite'ın kendi tipinde `test` alanı yok, `tsc` hata veriyordu.)
 
 **`Sonar end`**: toplanan sonuçları ve coverage'ı SonarCloud'a gönderir. Token buraya da verilir: scanner `begin`'deki
-token'ı diske yazmaz. `if: !cancelled()`: test kırmızı olsa da analiz gönderilsin (en çok o zaman lazım).
+token'ı diske yazmaz.
+
+**`if: !cancelled() && steps.begin.outcome == 'success' && steps.build.outcome == 'success'`** (frontend adımları ve end):
+test kırmızı olsa da analiz gönderilsin (en çok o zaman lazım); ama begin (token yok, SonarCloud kapalı) ya da build kırıksa
+gönderilecek analiz yok: bu adımlar atlanır, böylece log'daki tek kırmızı adım asıl hata olur. `id:` adımlara isim verir, `steps.<id>.outcome` sonucunu okur.
 
 **Quality Gate'i job beklemiyor** (`sonar.qualitygate.wait` yok). İki ayrı sinyal:
 - `sonarcloud` job'u (GitHub Actions): "analiz gönderilebildi mi".
