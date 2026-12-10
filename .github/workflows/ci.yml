@@ -2,6 +2,7 @@
 # Ayrıntılı anlatım: docs/asama-3.md ("3b: CI workflow").
 # DİKKAT: job adları (backend, frontend, docker) ruleset'te "required status check" olarak seçili.
 # Bir job'un adını değiştirirsen önce ruleset'i güncelle, yoksa PR'lar eski adı sonsuza dek bekler.
+# "sonarcloud" job'u bilerek zorunlu DEĞİL: dış servis kesintisi merge'ü kilitlemesin (docs/asama-3.md, "3c").
 name: CI
 
 on:
@@ -148,3 +149,61 @@ jobs:
       - run: docker build services/reservations-api
       - run: docker build services/mail-service-api
       - run: docker build frontend
+
+  # Aşama 3c: SonarCloud statik analiz + coverage. backend'e gömülmedi: SonarCloud kesintisi zorunlu
+  # "backend" check'ini kırmızıya düşürmesin. Kod kalitesi kararını PR'daki SonarCloud check'i verir.
+  sonarcloud:
+    name: sonarcloud
+    timeout-minutes: 20  # build + testler backend'deki gibi yeniden koşuyor, üstüne analiz
+    runs-on: ubuntu-latest
+    # Fork'tan gelen PR'da secret yok: job hiç başlamaz ("skipped"), kırmızı olmaz.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0              # tüm geçmiş: git blame ve "yeni kod" tespiti için
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - run: dotnet tool restore
+
+      # Token sadece env'den kabuğa girer; YAML'a gömülmez. GitHub log'da *** ile maskeler.
+      # scanAll: csproj dışındaki dosyalar da (frontend TS, Dockerfile, YAML) analiz edilsin.
+      - name: Sonar begin
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          dotnet sonarscanner begin
+          /k:"TAHA6734_rezervops"
+          /o:"taha6734"
+          /d:sonar.host.url="https://sonarcloud.io"
+          /d:sonar.token="$SONAR_TOKEN"
+          /d:sonar.scanner.scanAll=true
+          /d:sonar.cs.opencover.reportsPaths="TestResults/*/coverage.opencover.xml"
+          /d:sonar.exclusions="**/Migrations/**"
+
+      - run: dotnet build -c Release
+
+      # SonarCloud C# için Cobertura okumaz; coverlet'ten opencover formatı istenir.
+      - name: Test + coverage (opencover)
+        run: >
+          dotnet test -c Release --no-build
+          --collect:"XPlat Code Coverage"
+          --results-directory TestResults
+          -- DataCollectionRunSettings.DataCollector.Configuration.Format=opencover
+
+      # Test kırmızı olsa da analiz gönderilsin. Token end'e de verilir: scanner onu diske yazmaz.
+      - name: Sonar end
+        if: ${{ !cancelled() }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
