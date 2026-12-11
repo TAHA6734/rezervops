@@ -643,3 +643,39 @@ kubectl exec -n test deploy/postgres -- psql -U rezervops -d rezervops -c "selec
 - **İmaj digest'i:** `0.2.0` etiketi GHCR'da taşınabilir ve `imagePullPolicy` varsayılanı `IfNotPresent` olduğu için
   node'daki önbellek eski imajı çalıştırmaya devam edebilir (hangi kod çalışıyor belirsizleşir). Digest'e sabitlemek
   ya da "bir kez derle, terfi ettir": 4b/4c.
+
+---
+
+## 4b hazırlığı: migration modu ve retry (`features/migrate-only`)
+
+Helm chart'ı (4b) migration'ı ayrı bir Job'a verecek. Bunun için uygulamanın "sadece migrate et ve çık" modu gerekiyordu;
+chart yayınlanmamış imajı kullanamayacağı için bu küçük kod değişikliği ayrı PR'da önce gidiyor (merge → CI `sha-…` imajı → 4b).
+
+### Ne değişti (`services/reservations-api/Program.cs`)
+| Ayar / argüman | Ne yapar | Nerede kullanılır |
+|---|---|---|
+| `--migrate-only` | `Migrate()` çalışır, uygulama HTTP açmadan çıkar (hata → çıkış kodu ≠ 0 → Job yeniden dener) | 4b: migration Job'u |
+| `Database__MigrateOnStartup` (varsayılan `true`) | `false` ise API açılışta şemaya dokunmaz | 4b: API Deployment'ı `false`; compose ve testler varsayılanla aynen çalışır |
+| `EnableRetryOnFailure(maxRetryCount: 2, maxRetryDelay: 2 sn)` | Geçici DB hatalarında (kopmuş bağlantı `57P01`, bağlantı reddi…) isteği en fazla 2 kez daha dener | Her yerde (4a düzeltme c: 500'ün sebebi) |
+
+Retry değerleri neden küçük: istek uzun süre asılı kalmasın. 4b'de bağlantı dizesine `Timeout=3;Command Timeout=10` eklenecek;
+o zaman en kötü durum ≈ 3 deneme × 3 sn bağlantı + 2 bekleme (≤ 2 sn) ≈ **13 sn** (komut zaman aşımı ayrıca 10 sn).
+compose'da bağlantı dizesi değişmedi (Npgsql varsayılanları: bağlantı 15 sn, komut 30 sn).
+
+**`23P01` tekrar denenmez.** Npgsql'in stratejisi sadece geçici hataları dener; çakışan rezervasyon (EXCLUDE kısıtı) geçici değil.
+Elle transaction yok (sadece tekil `SaveChangesAsync`); ileride `BeginTransaction` eklenirse
+`db.Database.CreateExecutionStrategy().ExecuteAsync(...)` ile sarılmalı (retry açıkken aksi halde EF hata verir; kodda yorum var).
+
+### Testler
+- `Ayni_oda_cakisan_tarih_409`: artık `reservations` tablosuna giden INSERT'leri sayan bir `DbCommandInterceptor` ile
+  **INSERT sayısı = 2** (201'in ve 409'un tek denemesi) doğrulanıyor.
+- `Retry_stratejisi_acik`: strateji gerçekten retry yapan strateji (yoksa yukarıdaki test anlamsız olurdu).
+- `MigrateOnly_semayi_kurar_ve_cikar`: `dotnet ReservationsApi.dll --migrate-only` ayrı süreç olarak boş veritabanında
+  çalışır, çıkış kodu 0, `reservations` tablosu oluşmuş.
+- `MigrateOnStartup_false_semaya_dokunmaz`: uygulama açılır, tablo oluşmaz.
+
+### Gerçek sonuçlar (11 Aralık 2026, yerel)
+- Release + coverage: unit 25, mail 19, integration **22** test yeşil; birleşik satır coverage **%81,7** (eşik %78).
+- **Bilerek bozma (commit'e girmedi):** `errorCodesToAdd: ["23P01"]` (çakışmayı "geçici" say) → `Ayni_oda_cakisan_tarih_409`
+  **kırmızı**: `Expected: Conflict, Actual: InternalServerError`. Muhtemel sebep (log'da doğrulanmadı): tekrar denemeler tükenince
+  EF `RetryLimitExceededException` fırlatır, `catch (DbUpdateException …)` onu yakalamaz → 500. Ders: yanlış sınıflanan hata hem gecikme hem yanlış yanıt üretir; test bunu yakalıyor.
