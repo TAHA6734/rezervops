@@ -1,0 +1,81 @@
+# Aşama 4a: Test ortamının veritabanı (Helm'siz, düz YAML).
+# compose karşılığı: docker-compose.yml → services.postgres + volumes.pgdata
+# Önkoşul: Secret "postgres-auth" (anahtar: password) elle oluşturulmuş olmalı (docs/asama-4.md). Repoda yok.
+# Uygula: kubectl apply -f deploy/manuel/postgres.yaml
+
+# --- 1. Disk talebi (PVC) ≈ compose "volumes: pgdata" ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: test                # her nesnede açık: -n unutulursa "default"a gitmesin
+spec:
+  accessModes: ["ReadWriteOnce"] # disk aynı anda tek node'a bağlanır
+  resources:
+    requests:
+      storage: 1Gi
+  # storageClassName yok → cluster'ın varsayılanı: kind'da "standard" (node içinde bir klasör)
+---
+# --- 2. Deployment ≈ compose'daki servis tanımı (imaj, env, healthcheck, restart) ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: test
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate               # önce eskiyi kapat, sonra yenisini aç: RWO disk iki pod'a aynı anda bağlanamaz
+  selector:
+    matchLabels:
+      app: postgres              # bu Deployment hangi pod'ları "benim" sayar
+  template:                      # pod kalıbı: her yeni pod buradan üretilir
+    metadata:
+      labels:
+        app: postgres            # selector ile aynı olmalı; Service de pod'u bu etiketle bulur
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0  # compose'la aynı digest
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: rezervops
+            - name: POSTGRES_DB
+              value: rezervops
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:            # değer YAML'da yok; Secret'tan, pod açılırken okunur
+                  name: postgres-auth
+                  key: password
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data   # compose'daki "pgdata:/var/lib/postgresql/data"
+          readinessProbe:                # ≈ compose healthcheck; başarısızsa Service trafik göndermez
+            exec:
+              command: ["pg_isready", "-U", "rezervops", "-d", "rezervops"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }  # scheduler'a "bu kadar yer ayır"
+            limits: { memory: 512Mi }              # aşarsa pod OOMKilled olur
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-data     # yukarıdaki PVC
+---
+# --- 3. Service ≈ compose'da servis adının DNS adı olması ---
+# Diğer pod'lar "postgres:5432" yazar; pod yeniden doğup IP'si değişse de ad aynı kalır.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: test
+spec:
+  selector:
+    app: postgres                # bu etiketli (ve ready) pod'lara yönlendir
+  ports:
+    - port: 5432
+      targetPort: 5432
+  # type yok → ClusterIP: sadece cluster içinden erişilir (compose'da "ports:" yazmamak gibi)
