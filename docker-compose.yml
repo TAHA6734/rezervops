@@ -25,7 +25,7 @@ services:
       # DTAP'in "D"si: bu compose Dev ortamı. Belirtilmezse .NET varsayılanı Production olur.
       ASPNETCORE_ENVIRONMENT: Development
       # Host adı "postgres" = servis adı; compose ağında DNS ile çözülür
-      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};Timeout=3;Command Timeout=5"
       # Servis adı = DNS adı; 8080 konteynerin iç portu (host portu 5002 burada geçerli DEĞİL)
       MailService__BaseUrl: "http://mail-service-api:8080"
     ports:

@@ -643,3 +643,66 @@ kubectl exec -n test deploy/postgres -- psql -U rezervops -d rezervops -c "selec
 - **İmaj digest'i:** `0.2.0` etiketi GHCR'da taşınabilir ve `imagePullPolicy` varsayılanı `IfNotPresent` olduğu için
   node'daki önbellek eski imajı çalıştırmaya devam edebilir (hangi kod çalışıyor belirsizleşir). Digest'e sabitlemek
   ya da "bir kez derle, terfi ettir": 4b/4c.
+
+---
+
+## 4b hazırlığı: migration modu ve retry (`features/migrate-only`)
+
+Helm chart'ı (4b) migration'ı ayrı bir Job'a verecek. Bunun için uygulamanın "sadece migrate et ve çık" modu gerekiyordu;
+chart yayınlanmamış imajı kullanamayacağı için bu küçük kod değişikliği ayrı PR'da önce gidiyor (merge → CI `sha-…` imajı → 4b).
+
+### Ne değişti (`services/reservations-api/Program.cs`)
+| Ayar / argüman | Ne yapar | Nerede kullanılır |
+|---|---|---|
+| `--migrate-only` | `Migrate()` çalışır, uygulama HTTP açmadan çıkar (hata → çıkış kodu ≠ 0 → Job yeniden dener) | 4b: migration Job'u |
+| `Database__MigrateOnStartup` (varsayılan `true`) | `false` ise API açılışta şemaya dokunmaz | 4b: API Deployment'ı `false`; compose ve testler varsayılanla aynen çalışır |
+| `EnableRetryOnFailure(maxRetryCount: 2, maxRetryDelay: 2 sn)` | Geçici DB hatalarında (kopmuş bağlantı `57P01`, bağlantı reddi…) isteği en fazla 2 kez daha dener | Her yerde (4a düzeltme c: 500'ün sebebi) |
+
+Retry değerleri neden küçük: istek uzun süre asılı kalmasın. Npgsql'de **komut zaman aşımı da geçici hata sayılır**,
+yani o da tekrar denenir; en kötü durumu zaman aşımları belirler. Bu yüzden bağlantı dizesine `Timeout=3;Command Timeout=5`
+eklendi: compose'da bu PR'da (`docker-compose.yml`), Kubernetes'te 4b'de chart'ta (aynı değerler, dev/prod tutarlılığı).
+
+| Bağlantı dizesi | Hesap (3 deneme × (bağlantı + komut) + EF beklemeleri ~1 + ≤2 sn) | En kötü |
+|---|---|---|
+| Npgsql varsayılanı (15 sn / 30 sn), eski compose | 3 × (15 + 30) + ~3 | ~138 sn |
+| `Timeout=3;Command Timeout=10` (ilk plan) | 3 × (3 + 10) + ~3 | ~42 sn |
+| **`Timeout=3;Command Timeout=5`** (compose + k8s) | 3 × (3 + 5) + ~3 | **~27 sn** |
+
+Bu süre **DB işlemi başına**. `POST /api/reservations`'ta buna mail istemcisinin 3 sn zaman aşımı eklenir (~30 sn).
+Gerçekçi kesintide (DB tamamen yok) ilk sorgu (oda araması) ~27 sn sonra düşer, istek oraya kadar gelmeden 500 döner.
+Sorgularımız milisaniyeler sürüyor; 5 sn komut sınırı normal işte hiç devreye girmez.
+
+**`23P01` tekrar denenmez.** Npgsql'in stratejisi sadece geçici hataları dener; çakışan rezervasyon (EXCLUDE kısıtı) geçici değil.
+Elle transaction yok (sadece tekil `SaveChangesAsync`); ileride `BeginTransaction` eklenirse
+`db.Database.CreateExecutionStrategy().ExecuteAsync(...)` ile sarılmalı (retry açıkken aksi halde EF hata verir; kodda yorum var).
+
+**Bilinen sınır, belirsiz commit:** bağlantı COMMIT'ten sonra ama yanıt gelmeden koparsa EF INSERT'i tekrar dener; EXCLUDE kısıtı
+kullanıcının **kendi** kaydıyla çakışır → kullanıcı 409 "zaten rezerve" alır, mail gitmez (kayıt tekrarlanmaz). Retry yokken aynı
+durum 500'dü. Nadir; ileride idempotency anahtarı ya da EF'in `verifySucceeded` kancasıyla çözülebilir. Cancel (tek UPDATE,
+`Status = 'Cancelled'`) idempotent, tekrar denenmesinin yan etkisi yok.
+
+**Migration Job'una neden `MailService__BaseUrl` lazım:** `Program.cs` mail adresini açılışta doğrular (fail-fast), migrate-only
+modu da bu kontrolden geçer. Job mail göndermez; yine de API'deki aynı geçerli adres verilir (4b chart'ı ortak env'i kullanır).
+Kod sade kalsın diye kontrol mod'a göre dallanmadı.
+
+**`--migrate-only` tam olarak ve tek başına:** `--migrate-only=true` yakalanmaz (uygulama normal açılır, Job bitmez). Job'da
+`command` değil `args: ["--migrate-only"]` (imajın `ENTRYPOINT`'i `dotnet ReservationsApi.dll`).
+
+### Testler
+- `Ayni_oda_cakisan_tarih_409`: artık `reservations` tablosuna giden INSERT'leri sayan bir `DbCommandInterceptor` ile
+  **INSERT sayısı = 2** (201'in ve 409'un tek denemesi) doğrulanıyor.
+- `Retry_stratejisi_acik`: strateji gerçekten retry yapan strateji (yoksa yukarıdaki test anlamsız olurdu).
+- `MigrateOnly_semayi_kurar_ve_cikar`: `dotnet ReservationsApi.dll --migrate-only` ayrı süreç olarak boş veritabanında
+  çalışır, çıkış kodu 0, `reservations` tablosu oluşmuş.
+- `MigrateOnStartup_false_semaya_dokunmaz`: uygulama açılır, tablo oluşmaz.
+
+### Aşama 6'ya not: retry'ler log'da görünmüyor
+`Program.cs`'te `CommandError` Information'a indiriliyor (23P01 gürültüsü için, ama tüm komut hatalarını kapsıyor) ve EF'in
+`ExecutionStrategyRetrying` olayı zaten Information. Sonuç: retry ile kurtarılan DB kesintileri Warning bırakmıyor, alarm göremez.
+Aşama 6'da: `(CoreEventId.ExecutionStrategyRetrying, LogLevel.Warning)`.
+
+### Gerçek sonuçlar (11 Aralık 2026, yerel)
+- Release + coverage: unit 25, mail 19, integration **22** test yeşil; birleşik satır coverage **%81,7** (eşik %78).
+- **Bilerek bozma (commit'e girmedi):** `errorCodesToAdd: ["23P01"]` (çakışmayı "geçici" say) → `Ayni_oda_cakisan_tarih_409`
+  **kırmızı**: `Expected: Conflict, Actual: InternalServerError`. Muhtemel sebep (log'da doğrulanmadı): tekrar denemeler tükenince
+  EF `RetryLimitExceededException` fırlatır, `catch (DbUpdateException …)` onu yakalamaz → 500. Ders: yanlış sınıflanan hata hem gecikme hem yanlış yanıt üretir; test bunu yakalıyor.
