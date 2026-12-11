@@ -575,6 +575,13 @@ kubectl exec -n test deploy/postgres -- psql -U rezervops -d rezervops -c "selec
 - **(a) Recreate sadece rollout'ta geçerli.** Deney 4'te yeni postgres pod'u, eskisi daha kapanmadan (`Completed`)
   `ContainerCreating`'deydi. Pod silmede ReplicaSet beklemeden yenisini açar; tek node'da RWO disk ikisine de bağlanabildi.
   Veri bozulmadı ama iki postgres kısa süre aynı klasörü gördü. "Aynı anda en fazla bir pod" garantisi StatefulSet'te.
+  Not: o ilk anlık görüntüde eski pod zaten `Completed`'dı, yani iki postgres **sürecinin** üst üste çalıştığı
+  kanıtlanmadı. Kesin olan şu: ReplicaSet `Terminating` pod'u saymaz, yenisini beklemeden açar.
+- **Rollout'ta Recreate (commit "postgres readiness ağ üzerinden").** `pg_isready`'ye `-h 127.0.0.1` eklenip `apply` edildi:
+  eski pod `Completed` (22:42:54.428) → **sonra** yeni pod `ADDED` (54.530) → `1/1` (22:43:00, TCP readiness ~5 sn).
+  Recreate burada çalıştı: yeni pod, eskisinin container'ı durduktan sonra açıldı. Bedeli kesinti: `/api/cities`
+  ~6 sn **500** (log: `57P01` + `Failed to connect to 10.96.223.6:5432 … Connection refused`), API pod'u `1/1` ve
+  RESTARTS 0 kaldı. Sonra psql: id 1 ve id 2 duruyor.
 - **(b) Mail hatası DNS hatası değil, 3 sn timeout.** Beklenen `HttpRequestException` (host bulunamadı) idi; gerçek:
   `TaskCanceledException: … HttpClient.Timeout of 3 seconds elapsing`. Muhtemel sebep: pod'un DNS ayarındaki `ndots:5`.
   Noktası 5'ten az olan ad önce arama alanları eklenerek (`mail-service-api.test.svc.cluster.local`, `…svc.cluster.local`, …)

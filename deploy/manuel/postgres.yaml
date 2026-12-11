@@ -54,7 +54,9 @@ spec:
               mountPath: /var/lib/postgresql/data   # compose'daki "pgdata:/var/lib/postgresql/data"
           readinessProbe:                # ≈ compose healthcheck; başarısızsa Service trafik göndermez
             exec:
-              command: ["pg_isready", "-U", "rezervops", "-d", "rezervops"]
+              # -h 127.0.0.1: TCP üzerinden sor. -h'siz Unix socket'e sorar; ilk açılıştaki geçici init sunucusu
+              # sadece socket'i dinlediği için readiness, API'nin TCP bağlantısı mümkün olmadan geçebilir.
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "rezervops", "-d", "rezervops"]
             periodSeconds: 5
             timeoutSeconds: 3
           resources:
