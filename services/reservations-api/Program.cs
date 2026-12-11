@@ -5,6 +5,8 @@ using ReservationsApi.Endpoints;
 using ReservationsApi.Mail;
 
 // Kubernetes'teki migration Job'u: "dotnet ReservationsApi.dll --migrate-only" → şemayı güncelle ve çık (HTTP açılmaz).
+// Tam olarak "--migrate-only", tek başına: "--migrate-only=true" yakalanmaz (uygulama normal açılır, Job bitmez);
+// arkasından başka "--anahtar değer" gelirse komut satırı config'i onu bu anahtarın değeri sanar.
 var migrateOnly = args.Contains("--migrate-only");
 
 var builder = WebApplication.CreateBuilder(args);
@@ -38,7 +40,8 @@ builder.Services.AddHttpClient<MailServiceClient>(c =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-var app = builder.Build();
+// using: --migrate-only ile erken çıkışta da dispose edilir, console logger kuyruğu boşalır (son migration logları kaybolmasın)
+using var app = builder.Build();
 
 // compose ve testler: açılışta migrate (varsayılan). Kubernetes: Database__MigrateOnStartup=false, migration'ı Job yapar.
 if (migrateOnly || app.Configuration.GetValue("Database:MigrateOnStartup", true))

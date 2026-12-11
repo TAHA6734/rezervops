@@ -28,7 +28,15 @@ public class MigrationTests(ApiFixture fx)
         var stderr = p.StandardError.ReadToEndAsync(Ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        await p.WaitForExitAsync(timeout.Token);   // HTTP açılsaydı süreç bitmez, burada zaman aşımı olurdu
+        try
+        {
+            await p.WaitForExitAsync(timeout.Token);   // HTTP açılsaydı süreç bitmez, burada zaman aşımı olurdu
+        }
+        catch (OperationCanceledException)
+        {
+            p.Kill(entireProcessTree: true);           // arkada port dinleyen sahipsiz süreç kalmasın
+            Assert.Fail($"--migrate-only 60 sn'de bitmedi\n{await stdout}\n{await stderr}");
+        }
 
         Assert.True(p.ExitCode == 0, $"çıkış kodu {p.ExitCode}\n{await stdout}\n{await stderr}");
         Assert.True(await TableExistsAsync(cs, "reservations"));
