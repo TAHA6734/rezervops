@@ -4,6 +4,9 @@ using ReservationsApi.Data;
 using ReservationsApi.Endpoints;
 using ReservationsApi.Mail;
 
+// Kubernetes'teki migration Job'u: "dotnet ReservationsApi.dll --migrate-only" → şemayı güncelle ve çık (HTTP açılmaz).
+var migrateOnly = args.Contains("--migrate-only");
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Connection string sadece ortam değişkeninden gelir: ConnectionStrings__Default
@@ -11,7 +14,11 @@ var cs = builder.Configuration.GetConnectionString("Default");
 if (string.IsNullOrWhiteSpace(cs))
     throw new InvalidOperationException("ConnectionStrings__Default ortam değişkeni tanımlı değil.");
 
-builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(cs)
+builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(cs, npgsql =>
+        // Geçici hatalarda (kopmuş bağlantı 57P01, bağlantı reddi...) en fazla 2 kez daha dene, beklemeler ≤ 2 sn.
+        // 23P01 (çakışan rezervasyon) geçici sayılmaz, tekrar denenmez → tek denemede 409 (integration testi).
+        // DİKKAT: elle BeginTransaction eklenirse db.Database.CreateExecutionStrategy().ExecuteAsync(...) ile sarılmalı.
+        npgsql.EnableRetryOnFailure(maxRetryCount: 2, maxRetryDelay: TimeSpan.FromSeconds(2), errorCodesToAdd: null))
     // 409 (23P01) beklenen iş kuralı: EF bunu Error + stack trace loglamasın (Aşama 6 alarmlarını kirletir).
     // Kayıt kaybolmaz, Information'a iner; yakalanmayan hatalar ASP.NET tarafında yine Error loglanır.
     .ConfigureWarnings(w => w.Log(
@@ -33,9 +40,13 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// shortcut: açılışta migrate, prod'da ayrı job aşama 4'te
-using (var scope = app.Services.CreateScope())
+// compose ve testler: açılışta migrate (varsayılan). Kubernetes: Database__MigrateOnStartup=false, migration'ı Job yapar.
+if (migrateOnly || app.Configuration.GetValue("Database:MigrateOnStartup", true))
+{
+    using var scope = app.Services.CreateScope();
     scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+}
+if (migrateOnly) return;   // hata olursa Migrate fırlatır → çıkış kodu ≠ 0 → Job yeniden dener
 
 // Swagger sadece Development'ta: /swagger
 if (app.Environment.IsDevelopment()){

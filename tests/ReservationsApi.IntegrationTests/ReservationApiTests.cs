@@ -3,6 +3,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using ReservationsApi.Data;
 using ReservationsApi.Models;
 
 namespace ReservationsApi.IntegrationTests;
@@ -81,6 +84,17 @@ public sealed class ReservationApiTests(ApiFixture fx) : IAsyncLifetime
         var r = await Book(2, Day(2), Day(6), email: "baska@example.com");
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
         Assert.Equal("Bu oda seçilen tarihlerde zaten rezerve edilmiş.", await Detail(r));
+        // 201'in INSERT'i + 409'un TEK INSERT'i. 23P01 tekrar denenseydi 4 olurdu (maxRetryCount 2).
+        Assert.Equal(2, fx.Inserts.Count);
+    }
+
+    [Fact]
+    public void Retry_stratejisi_acik()
+    {
+        // Yukarıdaki "tek deneme" testi anlamlı olsun: strateji gerçekten retry yapan strateji mi?
+        using var scope = fx.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(db.Database.CreateExecutionStrategy().RetriesOnFailure);
     }
 
     [Fact]
