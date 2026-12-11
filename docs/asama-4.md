@@ -154,6 +154,9 @@ resource "kubernetes_namespace_v1" "env" {
 `kubectl create namespace test` komutunun kod hali; farkı, silip yeniden kurunca kendiliğinden yine oluşması.
 
 #### State neden repoya girmez
+Aynı anahtar bir yerde daha var: kind provider'ı kubeconfig'i `~/.kube/config`'e ek olarak çalışma klasörüne
+`infra/terraform/rezervops-config` adıyla yazıyor (apply sonrası fark edildi, o da `.gitignore`'da).
+
 `terraform.tfstate` düz JSON: cluster'ın `client_key`'i, `kubeconfig`'i açık metin durur. Public repoya girerse
 herkes cluster'ın yöneticisi olur. `.gitignore`'da `*.tfstate`, `*.tfstate.*` (yedekler), `.terraform/` (indirilen
 provider'lar, büyük ikili dosyalar) ve plan dosyası (`tfplan`, o da değerleri içerir) var.
@@ -256,6 +259,8 @@ spec:
 ```
 `Recreate`: güncellemede önce eski pod kapanır, sonra yenisi açılır. Varsayılan `RollingUpdate` önce yenisini
 açardı; iki postgres aynı disk klasörüne yazmaya çalışırdı. Veritabanında rolling update yok.
+**Sınırı (Deney 4'te görüldü):** Recreate sadece rollout'ta (şablon/imaj değişince) geçerli. Pod silinince
+ReplicaSet yenisini **hemen** açar, eskisinin kapanmasını beklemez. Bu garantiyi StatefulSet verir.
 
 ```yaml
   selector: { matchLabels: { app: postgres } }
@@ -412,7 +417,8 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5101/api/reservations -Cont
 
 kubectl logs -n test deploy/reservations-api --tail=20
 # warn: ReservationsApi.Mail.MailServiceClient … onay maili gönderilemedi
-#       System.Net.Http.HttpRequestException: … (mail-service-api:8080)
+#       System.Threading.Tasks.TaskCanceledException: … HttpClient.Timeout of 3 seconds elapsing.
+# (DNS hatası beklemiştik, 3 sn timeout çıktı: "Gerçek sonuçlar" → Düzeltmeler. POST bu yüzden ~3 sn sürer.)
 ```
 PowerShell 5.1'de `curl` = `Invoke-WebRequest`'in takma adı; gerçek curl için `curl.exe`. POST'u `Invoke-RestMethod`
 ile yapıyoruz çünkü PS 5.1'de `curl.exe`'ye JSON tırnaklarını geçirmek kırılgan.
@@ -475,7 +481,7 @@ curl.exe "http://localhost:5101/api/reservations?email=deneme@example.com"   # s
 kubectl get pvc -n test                         # postgres-data hep Bound, AGE değişmedi
 ```
 Ders: pod ölümlü, PVC değil. Yeni pod aynı diske bağlandı.
-Ara gözlem: postgres yokken API isteği 500 döner, ama reservations-api pod'u **yeniden başlamaz**
+Ara gözlem: postgres kapanırken API isteği 500 döner (sebebi "Gerçek sonuçlar" → Düzeltmeler), ama reservations-api pod'u **yeniden başlamaz**
 (`RESTARTS` 0 kalır), çünkü `/health` DB'ye bakmıyor. Doğru mu? Liveness için evet (DB düşünce API'yi öldürmek
 işe yaramaz); readiness için tartışmalı. Aşama 6 (izleme) notu.
 (PVC'yi silmek veriyi gerçekten siler: deneme dışı.)
@@ -523,8 +529,71 @@ terraform -chdir=infra/terraform destroy                # cluster'ı tamamen sil
 ```
 Cluster'ı silmek RAM'i geri verir; yeniden `plan`/`apply` aynısını kurar (IaC'nin faydası).
 
-### Gerçek sonuçlar
-(Taha çalıştırdıkça doldurulacak: plan çıktısı, `get nodes`, ilk deploy, port-forward, dört deney.)
+### Gerçek sonuçlar (11 Aralık 2026)
+
+#### Kurulum
+- Araçlar: Terraform 1.17.3, kubectl 1.36.1, kind 0.33.0, Helm 4.3.3. Docker'a ayrılan RAM ~7,6 GB.
+- `terraform plan`: `Plan: 4 to add, 0 to change, 0 to destroy.` (1 cluster + 3 namespace). `apply tfplan` sorunsuz.
+- `.terraform.lock.hcl`: iki provider, her biri için `windows_amd64` + `linux_amd64` hash'i (`providers lock`).
+- `kubectl get nodes`: `rezervops-control-plane   Ready   control-plane   v1.36.4`.
+- `kubectl get ns`: `test`, `acceptance`, `prod` → `Active`.
+- **Sürpriz:** kind provider'ı kubeconfig'i `infra/terraform/rezervops-config` olarak da yazdı (içinde `client-key-data`).
+  `git status`'ta untracked göründü, commit'lenmeden `.gitignore`'a eklendi. Ders: apply'dan sonra `git status --ignored` bak.
+
+İlk deploy zaman çizelgesi (iki YAML art arda uygulandı):
+
+| Ne | Süre | Not |
+|---|---|---|
+| postgres `1/1 Running` | 54 sn | İmaj çekme + ilk `initdb` |
+| reservations-api `1/1 Running` | 73 sn, **3 restart** | postgres hazır değilken `Migrate()` patladı → container çıktı → kubelet yeniden başlattı, her seferinde daha uzun bekleyerek (backoff). postgres hazır olunca kendiliğinden düzeldi |
+
+Bu, compose'daki `depends_on: service_healthy`'nin Kubernetes'te olmamasının doğrudan sonucu: sıra yok, yeniden deneme var.
+
+#### Erişim
+- `GET /api/cities` → 200, üç şehir.
+- `GET /swagger` → **404**: `ASPNETCORE_ENVIRONMENT=Test`, Swagger sadece Development'ta.
+- `POST /api/reservations` (Deneme Misafir, 2027-06-01) → **201**, id 1.
+- Log'da `MailServiceClient … onay maili gönderilemedi` uyarısı. Mail servisi yok, rezervasyon yine oldu: yumuşak bağımlılık çalışıyor.
+
+#### Bozma deneyleri
+Deneyler port-forward 5102 üzerinden yapıldı.
+
+| Deney | Beklenen | Gözlenen |
+|---|---|---|
+| 1. API pod'unu sil | Yeni adla yeni pod | Yeni pod ~3 sn'de `1/1`, RESTARTS 0. ReplicaSet hash'i aynı (`58bdbc7846`): şablon değişmedi, aynı ReplicaSet eksiği tamamladı. Yeni pod, eskisi daha `Terminating`'deyken açıldı. `/api/cities` 200 |
+| 2. `scale --replicas=2`, sonra `apply` | 2 pod, sonra 1 | 2 pod (iki ayrı IP), `apply` → `configured`, 1 pod. Kapatılan **en yeni** pod oldu; port-forward'ın bağlı olduğu pod kaldı |
+| 3. İmaj `0.9.9` | Yeni pod ImagePullBackOff, eski çalışır | Aynen: eski pod `1/1 Running`, `/api/cities` **200**, kesinti yok. Events: `Failed to pull image "…:0.9.9": … not found` → `ErrImagePull` → `Back-off pulling image`. Yeni ReplicaSet `6d7cb4b664` (1 istenen, 0 hazır). `rollout undo` → `successfully rolled out`, pod hiç değişmedi. `history` 1,2 → 2,3 oldu (undo, eski şablonu yeni numarayla kaydeder). `apply` → `unchanged`, imaj `0.2.0`, replicas 1 |
+| 4. postgres pod'unu sil | Veri kalır | Yeni pod ~2 sn'de `1/1`. Silme anında `/api/cities` bir kez **500**, 2. saniyede 200. API pod'u `1/1` kaldı, RESTARTS 0 (`/health` DB'ye bakmıyor). psql: id 1 hâlâ var. Ardından POST (roomId 2, 2027-07-01 → 07-03) → **201, id 2** |
+
+Veri kontrolü:
+```powershell
+kubectl exec -n test deploy/postgres -- psql -U rezervops -d rezervops -c "select id, guest_name, check_in from reservations order by id;"
+```
+
+#### Düzeltmeler (dokümandaki tahminler ile gerçek)
+- **(a) Recreate sadece rollout'ta geçerli.** Deney 4'te yeni postgres pod'u, eskisi daha kapanmadan (`Completed`)
+  `ContainerCreating`'deydi. Pod silmede ReplicaSet beklemeden yenisini açar; tek node'da RWO disk ikisine de bağlanabildi.
+  Veri bozulmadı ama iki postgres kısa süre aynı klasörü gördü. "Aynı anda en fazla bir pod" garantisi StatefulSet'te.
+- **(b) Mail hatası DNS hatası değil, 3 sn timeout.** Beklenen `HttpRequestException` (host bulunamadı) idi; gerçek:
+  `TaskCanceledException: … HttpClient.Timeout of 3 seconds elapsing`. Muhtemel sebep: pod'un DNS ayarındaki `ndots:5`.
+  Noktası 5'ten az olan ad önce arama alanları eklenerek (`mail-service-api.test.svc.cluster.local`, `…svc.cluster.local`, …)
+  denenir, zincir 3 sn'yi aştı. **Doğrulanmadı.** Sonuç: mail servisi yokken her POST ~3 sn sürüyor (ama 201).
+- **(c) 500'ün sebebi kopmuş havuz bağlantısı.** Log: `Npgsql.PostgresException: 57P01: terminating connection due to administrator command`.
+  postgres kapanırken havuzdaki açık bağlantıyı kesti; Npgsql o bağlantıyı kullandı. reservations-api'de
+  `EnableRetryOnFailure` (ya da başka bir EF retry ayarı) **yok**, bu yüzden istek tekrar denenmedi, 500 döndü.
+  Log'daki "likely due to a transient failure" yazısı retry yapıldığı anlamına gelmiyor: Npgsql'in varsayılan,
+  retry yapmayan stratejisi hatayı sadece "geçici" diye etiketliyor.
+
+#### 4b'ye notlar
+- postgres için **StatefulSet** (düzeltme a).
+- **mail-service-api** (ve Mailpit) cluster'a: timeout gecikmesi (düzeltme b) kalkar, mail uçtan uca görülür.
+- **`libgssapi_krb5.so.2` log gürültüsü:** açılışta `Error loading shared library libgssapi_krb5.so.2`. Npgsql Kerberos
+  kütüphanesini arıyor, alpine imajında yok. İşleyişe etkisi yok ama "Error" kelimesi Aşama 6 log alarmlarını kirletir.
+- **Readiness tasarımı:** liveness DB'ye bakmamalı (DB düşünce API'yi yeniden başlatmak işe yaramaz). Readiness DB'ye
+  bakarsa DB kısa süre düşünce tüm API pod'ları Service'ten çıkar. Karar verilecek. EF retry (düzeltme c) ayrı bir seçenek.
+- **`rollout undo` sonrası uyarı:** `Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation`.
+  Undo cluster'ı değiştirir ama `apply`'ın hatırladığı YAML'ı değiştirmez. Undo'dan sonra hemen git'teki YAML'ı `apply` et
+  (Argo CD'de undo yerine git'te geri alma yapılacak).
 
 ### Henüz yok (4a)
 - **Helm** (bu YAML'ların şablonu, ortam başına değerler) ve **Argo CD** (GitOps): 4b/4c.
