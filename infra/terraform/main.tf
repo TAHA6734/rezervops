@@ -23,7 +23,7 @@ resource "kind_cluster" "rezervops" {
         "kind: InitConfiguration\nnodeRegistration:\n  kubeletExtraArgs:\n    node-labels: \"ingress-ready=true\"\n"
       ]
 
-      # compose'daki "127.0.0.1:80:80" ile aynı fikir: host portu → node konteynerinin portu.
+      # compose'daki "127.0.0.1:<host>:<konteyner>" kalıbıyla aynı fikir: host portu → node konteynerinin portu.
       # Şimdilik boşta; 4b'de ingress bu portlardan dışarı açılacak. Sadece bu makineden erişilir.
       extra_port_mappings {
         container_port = 80

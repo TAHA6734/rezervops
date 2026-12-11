@@ -120,7 +120,7 @@ silip yeniden kurmak demek (plan'da `-/+`).
         listen_address = "127.0.0.1"
       }
 ```
-compose'daki `"127.0.0.1:80:80"`'ın aynısı: Windows'un 80 portu → node konteynerinin 80 portu. Şimdilik orada dinleyen
+compose'daki `"127.0.0.1:<host>:<konteyner>"` kalıbıyla aynı fikir (compose'da 80 yok; ör. frontend `127.0.0.1:3000:8080`): Windows'un 80 portu → node konteynerinin 80 portu. Şimdilik orada dinleyen
 yok; 4b'de ingress dinleyecek ve `http://localhost` siteyi açacak. `127.0.0.1`: ağdaki başka makine erişemez
 (compose'daki kuralımız). 443 aynı şekilde.
 
@@ -211,7 +211,8 @@ Apply sonrası bir kez bak (sonra ekranı temizle): state'te anahtar açıkta m�
 ```powershell
 terraform -chdir=infra/terraform state list                              # 4 kaynak
 terraform -chdir=infra/terraform state show kind_cluster.rezervops       # client_key = (sensitive value) der
-terraform -chdir=infra/terraform show -json | Select-String client_key   # ama JSON'da açık metin: state'in sır olduğunun kanıtı
+terraform -chdir=infra/terraform show -json | Select-String -Quiet client_key   # True: anahtar JSON'da açık metin (state'in sır olduğunun kanıtı)
+# -Quiet şart: JSON tek satır, -Quiet olmadan private key'in tamamı ekrana basılır (ekran görüntüsüne girmesin)
 ```
 
 ### Cluster'ı kontrol (Taha)
@@ -411,7 +412,7 @@ Diğer terminalde:
 curl.exe http://localhost:5101/api/cities     # üç şehirli JSON dizisi (Türkçe harfler konsolda bozuk görünebilir)
 curl.exe -i http://localhost:5101/swagger     # HTTP/1.1 404 Not Found: Test ortamında Swagger kapalı
 
-$body = @{ roomId = 1; guestName = "Taha Deneme"; email = "deneme@example.com"; checkIn = "2027-01-10"; checkOut = "2027-01-12" } | ConvertTo-Json
+$body = @{ roomId = 1; guestName = "Deneme Misafir"; email = "deneme@example.com"; checkIn = "2027-06-01"; checkOut = "2027-06-03" } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri http://localhost:5101/api/reservations -ContentType "application/json" -Body $body
 # id, status: Active … (201)
 
@@ -556,7 +557,7 @@ Bu, compose'daki `depends_on: service_healthy`'nin Kubernetes'te olmamasının d
 - Log'da `MailServiceClient … onay maili gönderilemedi` uyarısı. Mail servisi yok, rezervasyon yine oldu: yumuşak bağımlılık çalışıyor.
 
 #### Bozma deneyleri
-Deneyler port-forward 5102 üzerinden yapıldı.
+Deneyler port-forward **5102** üzerinden yapıldı (5101 o sırada Taha'nın kendi port-forward'ında açıktı; komutlardaki 5101 yerine 5102 okunmalı).
 
 | Deney | Beklenen | Gözlenen |
 |---|---|---|
@@ -606,5 +607,32 @@ kubectl exec -n test deploy/postgres -- psql -U rezervops -d rezervops -c "selec
 - `/health` veritabanını kontrol etmiyor (readiness için tartışmalı): Aşama 6.
 - Secret'ları git'te güvenle tutmak (Sealed Secrets / External Secrets).
 - Terraform remote state (S3/Terraform Cloud, şifreli + kilitli) ve Terraform'u CI'da çalıştırmak.
-- `securityContext` (runAsNonRoot, readOnlyRootFilesystem): imaj zaten root değil (`USER app`) ama pod düzeyinde zorlanmıyor.
-- İmaj `0.2.0` etiketiyle; etiket GHCR'da taşınabilir. Digest'e sabitlemek ya da "bir kez derle, terfi ettir": 4b/4c.
+- **`securityContext` yok** (denetçi, 4b). İki pod için gerçekçi setler:
+  - reservations-api: `runAsNonRoot: true` + `runAsUser: 1654`, `allowPrivilegeEscalation: false`,
+    `capabilities: { drop: [ALL] }` (8080 > 1024, sorun yok), `seccompProfile: { type: RuntimeDefault }`.
+    `readOnlyRootFilesystem: true` da muhtemelen olur, `/tmp` için `emptyDir` ile.
+  - postgres: resmi imaj root başlar, veri klasörünü `chown` eder, sonra kullanıcı 70'e geçer. Bu yüzden ya
+    (a) sadece `seccompProfile: RuntimeDefault` + `allowPrivilegeEscalation: false`, ya da (b) tam sertleştirme:
+    `runAsUser/runAsGroup/fsGroup: 70`, `runAsNonRoot: true`, `drop: [ALL]` (`readOnlyRootFilesystem` istenirse
+    `/var/run/postgresql` ve `/tmp` için `emptyDir`). `drop: [ALL]` ya da `runAsNonRoot` tek başına imajı bozar.
+- **`runAsNonRoot` tuzağı:** Dockerfile'da `USER app` (isim). `runAsNonRoot: true` eklenince kubelet isimli kullanıcının
+  root olmadığını doğrulayamaz, pod `CreateContainerConfigError` ("image has non-numeric user") ile açılmaz.
+  Çözüm: pod'da `runAsUser: 1654` (.NET imajlarındaki `APP_UID`) ya da Dockerfile'da `USER $APP_UID`.
+- **`automountServiceAccountToken: false`:** iki uygulama da Kubernetes API'sini kullanmıyor ama default
+  ServiceAccount token'ı container'a bağlanıyor. Risk düşük (default SA'nın RBAC yetkisi yok), yine de kapatılmalı.
+- **postgres'te livenessProbe yok:** kilitlenen postgres yeniden başlatılmaz. StatefulSet geçişinde eklenecek.
+- **Selector değiştirilemez:** Deployment'ın `spec.selector`'ı sonradan değişmez. Helm chart'ları genelde
+  `app.kubernetes.io/name` + `app.kubernetes.io/instance` kullanır; bu yüzden Helm'e geçişte elle kurulan
+  Deployment'lar (Service'ler de) **silinip** Helm ile yeniden kurulacak (PVC'ye dikkat: veri isteniyorsa korunmalı).
+- **Terraform dışından silinen cluster:** `kind delete cluster` ya da Docker sıfırlanırsa namespace'lerin refresh'i de
+  başarısız olur (provider bağlanacak cluster bulamaz). Kurtarma: `terraform state rm 'kubernetes_namespace_v1.env'`
+  (ya da tek tek `'kubernetes_namespace_v1.env["test"]'`), sonra `plan`/`apply`; ya da önce `apply -target=kind_cluster.rezervops`.
+- **`.gitignore` ileriye dönük:** `*.tfvars` (değişken değerleri, sır olabilir), `override.tf` / `*_override.tf`
+  (yerel geçersiz kılmalar). Şu an yoklar.
+- **kubeconfig'in yeri:** kind provider'ı `kubeconfig_path` verilmezse kubeconfig'i modül klasörüne
+  (`infra/terraform/rezervops-config`) yazıyor. Daha temizi `kubeconfig_path`'i repo dışına almak
+  (ör. `pathexpand("~/.kube/rezervops-config")`). Alışkanlık: yeni bir araç ilk kez çalıştıktan sonra
+  `git status --ignored` ile neyi ürettiğine bak.
+- **İmaj digest'i:** `0.2.0` etiketi GHCR'da taşınabilir ve `imagePullPolicy` varsayılanı `IfNotPresent` olduğu için
+  node'daki önbellek eski imajı çalıştırmaya devam edebilir (hangi kod çalışıyor belirsizleşir). Digest'e sabitlemek
+  ya da "bir kez derle, terfi ettir": 4b/4c.
