@@ -24,6 +24,16 @@ npm-debug.log*
 # Docker
 docker-compose.override.yml
 
+# Terraform (Aşama 4a): state ve plan dosyası sır içerir (cluster'ın client_key'i, kubeconfig).
+# .terraform.lock.hcl BİLEREK burada yok: commit'lenir (provider sürüm + hash kilidi).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+# kind provider'ının çalışma klasörüne yazdığı kubeconfig: cluster'ın yönetici anahtarı (client-key-data)
+infra/terraform/*-config
+
 # Claude Code yerel ayarları
 .claude/settings.local.json
 

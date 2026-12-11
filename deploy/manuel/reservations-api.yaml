@@ -1,0 +1,76 @@
+# Aşama 4a: Test ortamında reservations-api (CI'ın GHCR'a gönderdiği imaj, yerelde derleme yok).
+# compose karşılığı: docker-compose.yml → services.reservations-api
+# Önkoşul: postgres.yaml uygulanmış ve Secret "postgres-auth" var.
+# Uygula: kubectl apply -f deploy/manuel/reservations-api.yaml
+
+# --- 1. Deployment ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reservations-api
+  namespace: test
+spec:
+  replicas: 1
+  # strategy yok → varsayılan RollingUpdate: yeni pod ready olmadan eskisi kapatılmaz
+  selector:
+    matchLabels:
+      app: reservations-api
+  template:
+    metadata:
+      labels:
+        app: reservations-api
+    spec:
+      containers:
+        - name: api                       # "kubectl set image ... api=..." bu adı kullanır
+          # Sürüm etiketi (latest yok): hangi kodun çalıştığı belli, geri dönüş mümkün
+          image: ghcr.io/taha6734/rezervops-reservations-api:0.2.0
+          ports:
+            - containerPort: 8080
+          env:
+            # DTAP'in T'si. Development değil → Swagger kapalı (Program.cs)
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Test
+            # Şifre Secret'tan bir değişkene...
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-auth
+                  key: password
+            # ...ve $(DB_PASSWORD) ile bağlantı dizesine. Kubernetes yerleştirir; değişken YUKARIDA tanımlı olmalı.
+            # "Host=postgres" = postgres Service'inin adı (compose'daki servis adı gibi)
+            - name: ConnectionStrings__Default
+              value: "Host=postgres;Port=5432;Database=rezervops;Username=rezervops;Password=$(DB_PASSWORD)"
+            # Geçerli URL şart (yoksa API açılışta patlar), ama bu Service bu parçada YOK:
+            # DNS çözülmez → mail gönderilemez → rezervasyon yine 201 (yumuşak bağımlılık)
+            - name: MailService__BaseUrl
+              value: "http://mail-service-api:8080"
+          # Üç probe da /health'e bakar; ne zaman sorulduğu ve başarısızlıkta ne olduğu farklı:
+          startupProbe:                   # ≈ compose start_period: açılış (migration) bitene kadar bekle
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 2
+            failureThreshold: 30          # 30 x 2 sn = 60 sn tolerans; aşılırsa container yeniden başlar
+          livenessProbe:                  # "süreç kilitlendi mi?" başarısızsa container yeniden başlatılır
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:                 # "trafik alabilir mi?" başarısızsa Service'ten çıkarılır, öldürülmez
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 384Mi }
+---
+# --- 2. Service: cluster içinde "reservations-api:8080"; port-forward da buna bağlanır ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reservations-api
+  namespace: test
+spec:
+  selector:
+    app: reservations-api
+  ports:
+    - port: 8080
+      targetPort: 8080
