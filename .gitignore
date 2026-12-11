@@ -31,6 +31,8 @@ docker-compose.override.yml
 *.tfstate.*
 *.tfplan
 tfplan
+# kind provider'ının çalışma klasörüne yazdığı kubeconfig: cluster'ın yönetici anahtarı (client-key-data)
+infra/terraform/*-config
 
 # Claude Code yerel ayarları
 .claude/settings.local.json
